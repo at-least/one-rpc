@@ -49,6 +49,7 @@ private func read(_ text: String) -> (
   guard let name = own.prefixMatch(of: #/"[^"]*"|[^ (:?=<]+/#) else { return ([], nil, false) }
   var rest = own[name.range.upperBound...]
   let isOptional = rest.first == "?"
+  if isOptional { rest = rest.dropFirst() }
   var parameters: [TypeParameter] = []
   if rest.first == "<" {
     var depth = 0
@@ -64,7 +65,7 @@ private func read(_ text: String) -> (
       break
     }
   }
-  let type = rest.prefixMatch(of: #/\??(:| =) /#).map { String(rest[$0.range.upperBound...]) }
+  let type = rest.prefixMatch(of: #/(:| =) /#).map { String(rest[$0.range.upperBound...]) }
   return (parameters, type, isOptional)
 }
 
@@ -107,7 +108,12 @@ extension Declaration {
         && zip(has.parameters, had.parameters).allSatisfy {
           ($0.hasDefault || !$1.hasDefault) && ($0.bound == nil || $0.bound == $1.bound)
         }
-      guard isTaken, had.type?.contains("=>") == true else { return isTaken }
+      guard isTaken else { return false }
+      // of a type that is no function's tsc prints the words where it is one text and no more: of another it says the
+      // alias's name
+      guard had.type?.contains("=>") == true else {
+        return has.type?.wholeMatch(of: #/"write (\\.|[^"\\])*"/#) != nil
+      }
       // of a value given for one the words alone are printed, and of a call those of the function's this
       let both = has.type?.wholeMatch(of: #/"write [^"]*" & \((.*)\)/#)
       guard let told = both.flatMap({ function(ofType: String($0.1)) }),

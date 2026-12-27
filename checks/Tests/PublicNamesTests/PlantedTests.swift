@@ -403,6 +403,8 @@ struct GoneShape: CustomTestStringConvertible, Sendable {
   var refusedWithNoWords: [String] = []
   /// Lines that do not use what is gone, and compile as they did.
   var stillRight: [String] = []
+  /// Other declarations than the one given that are taken too, and whose words tsc prints of each use.
+  var alsoTelling: [String] = []
   let untelling: [String]
   var testDescription: String { had }
 }
@@ -411,11 +413,20 @@ private let goneShapes = [
   GoneShape(
     had: "export interface Gone<T> { readonly a: T; }",
     given: #"export type Gone<_T = never> = "write <the new name>";"#,
-    uses: ["export const a = (gone: Gone<number>): number => gone.a;"],
+    uses: [
+      "export const a = (gone: Gone<number>): number => gone.a;",
+      "export const c: Gone<number> = { a: 1 };",
+    ],
     stillRight: ["export const b = (gone: Gone<number>): void => { console.log(gone); };"],
+    alsoTelling: [#"export type Gone<_T = never> = "write <the new name> of \"a\"";"#],
     untelling: [
       #"export type Gone = "write W";"#, #"export type Gone<_T, _U> = "write W";"#,
       #"export type Gone<_T extends string = never> = "write W";"#,
+      #"export type Gone<_T = never> = new (renamed: "write W") => never;"#,
+      #"export type Gone<_T = never> = readonly ["write W"];"#,
+      #"export type Gone<_T = never> = "write W" & ((this: "write W") => new (renamed: "write W") => never);"#,
+      #"export type Gone<_T = never> = "write W" & (new (renamed: "write W") => never);"#,
+      #"export type Gone<_T = never> = "write W" | "write V";"#,
     ]),
   GoneShape(
     had: "export interface Gone<K extends string, V = number> { readonly a: V; readonly k: K; }",
@@ -640,6 +651,20 @@ private let goneMembers = [
       #"gone(this: "write W", a: number): new (renamed: "write W") => never;"#,
     ]),
   GoneShape(
+    had: "export interface Has { gone?<T>(a: number): T; }",
+    given:
+      #"gone?<T>(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#,
+    uses: [
+      "export const a = (has: Has): string | undefined => has.gone?.<string>(1);",
+      "export const b = (has: Has): number | undefined => has.gone?.(1);",
+      "export const d = (has: Has): (<T>(a: number) => T) | undefined => has.gone;",
+    ],
+    stillRight: ["export const c: Has = {};"],
+    alsoTelling: [
+      #"gone?<_T>(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#
+    ],
+    untelling: [#"gone?<_T>(this: "write W", a: number): never;"#]),
+  GoneShape(
     had: "export interface Has { gone(a: number): string; }",
     given:
       #"gone(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#,
@@ -725,6 +750,10 @@ func whatTheRefusalGivesForAShapeOfTypeScriptsHasTscPrintItsWords(shape: GoneSha
   #expect(given == shape.given)
   #expect(await unanswered(shape, where: given, words: "write <the new") == [])
   #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + given) == [])
+  for one in shape.alsoTelling {
+    #expect(await unanswered(shape, where: one, words: "write <the new") == [], "\(one)")
+    #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + one) == [], "\(one)")
+  }
   for one in shape.untelling {
     #expect(await unanswered(shape, where: one, words: "write W") != [], "\(one)")
     #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + one) != [], "\(one)")
@@ -739,6 +768,10 @@ func whatTheRefusalGivesForAMemberOfTypeScriptsHasTscPrintItsWords(shape: GoneSh
   #expect(given == shape.given)
   #expect(await unanswered(shape, where: holding(given), words: "write <the new") == [])
   #expect(try await refusals("a.ts", last: shape.had, now: holding(given)) == [])
+  for one in shape.alsoTelling {
+    #expect(await unanswered(shape, where: holding(one), words: "write <the new") == [], "\(one)")
+    #expect(try await refusals("a.ts", last: shape.had, now: holding(one)) == [], "\(one)")
+  }
   for one in shape.untelling {
     #expect(await unanswered(shape, where: holding(one), words: "write W") != [], "\(one)")
     #expect(try await refusals("a.ts", last: shape.had, now: holding(one)) != [], "\(one)")
