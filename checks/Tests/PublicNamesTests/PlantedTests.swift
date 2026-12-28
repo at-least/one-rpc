@@ -405,7 +405,12 @@ struct GoneShape: CustomTestStringConvertible, Sendable {
   var stillRight: [String] = []
   /// Other declarations than the one given that are taken too, and whose words tsc prints of each use.
   var alsoTelling: [String] = []
-  let untelling: [String]
+  var untelling: [String] = []
+  /// A class is a value and a type, and a row that declares both may tell of one alone: the refusal then gives the other's
+  /// line of given and no more, as the one that tells stands. Here the value's does not tell, which is the first line.
+  var untellingAsAValue: [String] = []
+  /// The same where the type's does not tell, which is the last line.
+  var untellingAsAType: [String] = []
   var testDescription: String { had }
 }
 
@@ -495,17 +500,19 @@ private let goneShapes = [
       "export const a = new Gone<number>(1);", "export const b = new Gone(1);",
       "export const c = (gone: Gone<number>): number => gone.a;",
     ],
-    untelling: [
+    untellingAsAValue: [
       #"export declare const Gone: new (renamed: "write W") => never; export type Gone<_T = never> = "write W";"#,
       #"export declare const Gone: "write W"; export type Gone<_T = never> = "write W";"#,
-      #"export declare const Gone: readonly ["write W"]; export type Gone = "write W";"#,
+    ],
+    untellingAsAType: [
+      #"export declare const Gone: readonly ["write W"]; export type Gone = "write W";"#
     ]),
   GoneShape(
     had: "export class Gone { constructor(readonly a: number, readonly b: string) {} }",
     given: #"export declare const Gone: readonly ["write <the new name>"];"#
       + "\n" + #"export type Gone = "write <the new name>";"#,
     uses: [#"export const a = new Gone(1, "b");"#],
-    untelling: [
+    untellingAsAValue: [
       #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#
     ]),
   GoneShape(
@@ -513,7 +520,7 @@ private let goneShapes = [
     given: #"export declare const Gone: readonly ["write <the new name>"];"#
       + "\n" + #"export type Gone = "write <the new name>";"#,
     uses: ["export const a = new Gone();"],
-    untelling: [
+    untellingAsAValue: [
       #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#
     ]),
   GoneShape(
@@ -530,7 +537,7 @@ private let goneShapes = [
       "export const f = (gone: Gone): number => gone.a;",
     ],
     refusedWithNoWords: ["export const g = (one: object): boolean => one instanceof Gone;"],
-    untelling: [
+    untellingAsAValue: [
       #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#,
       #"export declare const Gone: "write W"; export type Gone = "write W";"#,
     ]),
@@ -754,9 +761,16 @@ func whatTheRefusalGivesForAShapeOfTypeScriptsHasTscPrintItsWords(shape: GoneSha
     #expect(await unanswered(shape, where: one, words: "write <the new") == [], "\(one)")
     #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + one) == [], "\(one)")
   }
-  for one in shape.untelling {
-    #expect(await unanswered(shape, where: one, words: "write W") != [], "\(one)")
-    #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + one) != [], "\(one)")
+  let lines = shape.given.split(separator: "\n").map(String.init)
+  for (rows, asked) in [
+    (shape.untelling, shape.given), (shape.untellingAsAValue, lines[0]),
+    (shape.untellingAsAType, lines[lines.count - 1]),
+  ] {
+    for one in rows {
+      #expect(await unanswered(shape, where: one, words: "write W") != [], "\(one)")
+      let refused = try await refusals("a.ts", last: rest + shape.had, now: rest + one)
+      #expect(PublicNamesTests.given(by: refused) == asked, "\(one): \(refused)")
+    }
   }
 }
 
@@ -774,7 +788,8 @@ func whatTheRefusalGivesForAMemberOfTypeScriptsHasTscPrintItsWords(shape: GoneSh
   }
   for one in shape.untelling {
     #expect(await unanswered(shape, where: holding(one), words: "write W") != [], "\(one)")
-    #expect(try await refusals("a.ts", last: shape.had, now: holding(one)) != [], "\(one)")
+    let refused = try await refusals("a.ts", last: shape.had, now: holding(one))
+    #expect(PublicNamesTests.given(by: refused) == shape.given, "\(one): \(refused)")
   }
 }
 

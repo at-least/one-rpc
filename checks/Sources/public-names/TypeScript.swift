@@ -51,7 +51,8 @@ func typeScriptDeclaration(_ path: [String], _ written: String) -> Declaration {
   }
   let isTold =
     text.contains(words) || text.contains(#"= "write "#)
-    || text.contains(#": readonly ["write "#)
+    // a tuple after : is a constant's or a property's type, and after = an alias's
+    || text.contains(#": readonly ["write "#) || text.contains(#"= readonly ["write "#)
   let isProperty = path.count > 1 && text.contains(/^(static )?(readonly )?("[^"]*"|[^ (:?<]+)\??:/)
   return Declaration(
     path: path, text: text, isTold: isTold, head: read?.head ?? compared,
