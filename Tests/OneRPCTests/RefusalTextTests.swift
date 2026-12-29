@@ -713,7 +713,7 @@ private let fields: [Told] = [
   Told(
     "struct A { var a: Float }" + holding("A"),
     [
-      "A.a has type Float, and no schema struct or enum Float is declared; a field's type is String, Bool, Int, Int64, ⟦Double⟧, Date, T?, [T], a schema struct, an enum of known values, enum Name: String { case a, b }, or an enum of structs, enum Name { case a(Struct), b(Other) }"
+      "A.a has type Float, and no schema struct, text type or enum Float is declared; a field's type is String, Bool, Int, Int64, ⟦Double⟧, Date, T?, [T], a schema struct, a text type, struct Name: String {}, an enum of known values, enum Name: String { case a, b }, or an enum of structs, enum Name { case a(Struct), b(Other) }"
     ],
     "struct A { var a: ⟦0⟧ }" + holding("A"), wire: ["A: struct", "A.a: Double"]),
   Told(
@@ -866,7 +866,7 @@ private let choices: [Told] = [
       "declare ⟦struct Name4 { var field: Type }⟧, by a name of its own, and hold it, ⟦case a(Name4)⟧",
       "a schema struct is named name; begin its name with a capital letter A to Z, ⟦Name⟧",
       "a method is named name2; begin its name with a capital letter A to Z, ⟦Name2⟧; its name is",
-      "name2.Output.x has type Name3, and no schema struct or enum Name3 is declared",
+      "name2.Output.x has type Name3, and no schema struct, text type or enum Name3 is declared",
     ],
     "enum Either { ⟦1⟧; case b(⟦2⟧) }\nstruct ⟦2⟧ {}\nenum ⟦3⟧: Get { struct Output { var x: Name3 } }\n⟦0⟧\nstruct Name3 {}"
       + holding("Either"),
@@ -1000,7 +1000,7 @@ private let ofANameGivenBesideOneNearlyIt: [Told] = [
   Told(
     "struct A { var a: [NOTE?]? }\nstruct Note { var b: Int }" + holding("A"),
     [
-      "A.a has type [NOTE?]?, and no schema struct or enum NOTE is declared; hold Note, declared at Schema/v1/A.swift:2, ⟦var a: [Note?]?⟧, or write another type; a field's type is String, "
+      "A.a has type [NOTE?]?, and no schema struct, text type or enum NOTE is declared; hold Note, declared at Schema/v1/A.swift:2, ⟦var a: [Note?]?⟧, or write another type; a field's type is String, "
     ],
     "struct A { ⟦0⟧ }\nstruct Note { var b: Int }" + holding("A"),
     wire: ["A: struct", "A.a: [Note?]?", "Note: struct", "Note.b: Int"]),
@@ -1155,6 +1155,43 @@ private let ofANameGivenBesideOneNearlyIt: [Told] = [
     added: ["Name2: struct", "Name2.field: String"]),
 ]
 
+private let textTypes: [Told] = [
+  Told(
+    "struct A: String { var value: String }" + holding("A"),
+    [
+      "A has the member `var value: String`; a text type is one string on the wire and holds nothing, ⟦struct A: String {}⟧, and a schema struct"
+    ],
+    "⟦0⟧" + holding("A"), wire: []),
+  Told(
+    "struct A: String { var value: String }" + holding("A"),
+    ["is written with no : String, ⟦struct A { var field: Type }⟧; take one of the two out"],
+    "⟦0⟧" + holding("A"), wire: [], added: ["A: struct", "A.field: String"]),
+  Told(
+    "typealias A = String" + holding("A"),
+    ["write it as a text type, ⟦struct A: String {}⟧, or take it out"], "⟦0⟧" + holding("A"),
+    wire: []),
+  Told(
+    "enum A: String {}" + holding("A"),
+    ["or write it ⟦struct A: String {}⟧, a text type, where its values are not known"],
+    "⟦0⟧" + holding("A"), wire: []),
+  Told(
+    "public struct A: String {}" + holding("A"),
+    ["a text type is written ⟦struct A: String {}⟧ alone, and"], "⟦0⟧" + holding("A"), wire: []),
+  Told(
+    "struct A: String, Hashable {}" + holding("A"),
+    [": String alone on a text type, ⟦struct A: String {}⟧, and nothing on another struct"],
+    "⟦0⟧" + holding("A"), wire: []),
+]
+
+private let textTypesDeclaredAsAnother: [Told] = [
+  ("final class", "a class"), ("actor", "an actor"), ("protocol", "a protocol"),
+].map { word, kind in
+  Told(
+    "\(word) A: String {}" + holding("A"),
+    ["A is \(kind) written : String; a text type is a struct, ⟦struct A: String {}⟧"],
+    "⟦0⟧" + holding("A"), wire: [])
+}
+
 private let structs: [Told] = [
   Told(
     "public struct A { var field: String }" + holding("A"),
@@ -1162,7 +1199,9 @@ private let structs: [Told] = [
     "⟦0⟧" + holding("A"), wire: ["A: struct", "A.field: String"]),
   Told(
     "struct A: Document, Codable { var a: Int }" + holding("A"),
-    ["write : Error alone on the error body, ⟦: Document⟧ alone on a document and nothing on"],
+    [
+      "write : Error alone on the error body, ⟦: Document⟧ alone on a document, : String alone on a text type"
+    ],
     "struct A⟦0⟧ { var a: Int }" + holding("A"), wire: ["A: Document", "A.a: Int"]),
   Told(
     "struct A { var a: Int }" + holding(),
@@ -1329,7 +1368,7 @@ private let methods: [Told] = [
     wire: ["Kind: String", "Kind.a: known value", "Kind.b: known value"]),
   Told(
     "func f() {}" + holding(),
-    ["schema structs, ⟦struct Name { var field: Type }⟧, enums of known values"],
+    ["schema structs, ⟦struct Name { var field: Type }⟧, text types"],
     "⟦0⟧" + holding("Name"), wire: [],
     added: ["Name: struct", "Name.field: String"]),
 ]
@@ -1337,7 +1376,7 @@ private let methods: [Told] = [
 private let all =
   fieldNames + notReadWhole + namesThatChange + twoFaults + codingKeys + fields + knownValues
   + choices + typeNames + ofOneClassOnAMac + [ofACapitalNameThatIsNearlyTaken]
-  + ofANameGivenBesideOneNearlyIt + structs
+  + ofANameGivenBesideOneNearlyIt + structs + textTypes + textTypesDeclaredAsAnother
   + methods
 
 /// A value of a Config with a fault, and the refusal of it, whose text to write stands between ⟦ and ⟧.
@@ -1632,7 +1671,7 @@ private let givesNoText: Set<String> = [
   "… cannot be read, …; what stands in it may be of the schema, so let this user read it, chmod u+rx …, or take it out",
   "which differs in capitals alone from …: Kotlin's compiler writes a file of each class by its name, and a Mac holds the two as one, so one class is lost; give it another name",
   "is … and is released as …; put it back",
-  "is gone and is released as …; put it back",
+  "is …… and is released as …; put it back",
   "… …, as installed apps hold … as … has it, and write the change …in a new version, a Config of a new version, whose schema is a folder of its own under Schema/",
   "… is gone and is released as … (…); put it back",
   "… is written : Error here and another schema struct at …; the schema has one error body, so take : Error off one",

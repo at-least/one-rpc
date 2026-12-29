@@ -69,10 +69,16 @@ struct SignedIn: OneRPCSignedInHandler {
   }
 }
 
-/// The function of the schema's other signed-in method, which README.md's handler leaves out.
+/// The functions of the schema's other signed-in methods, which README.md's handler leaves out.
 extension SignedIn {
   func link(_ input: API.Link.Input, as identity: UserID) async throws(Refused) -> API.Link.Output {
     API.Link.Output(linked: [input.provider])
+  }
+
+  func addPicture(_ input: API.AddPicture.Input, as identity: UserID) async throws(Refused)
+    -> API.AddPicture.Output
+  {
+    API.AddPicture.Output(pictures: [input.picture])
   }
 }
 

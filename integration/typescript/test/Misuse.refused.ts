@@ -1,12 +1,15 @@
 // What does not compile: tsc refuses a line below @ts-expect-error that does. No test runs it.
+
 import type {
   Attachment,
+  Frame,
   Link,
   NoteApp,
   OneRPCSignedInClient,
   OneRPCSignedOutClient,
   Photo,
 } from "../src/API.generated.ts";
+import { PictureCode, type StoryCode } from "../src/API.generated.ts";
 
 export function misused(signedOut: OneRPCSignedOutClient, signedIn: OneRPCSignedInClient): void {
   // @ts-expect-error: a signed-in method called on a signed-out client
@@ -29,6 +32,21 @@ export function wrong(photo: Photo): readonly unknown[] {
   // @ts-expect-error: a value changed where it is held
   photo.width = 2;
   return [app, attachment, link];
+}
+
+/** A text type is made by its function alone, though it is a string wherever one is read. */
+export function swapped(signedOut: OneRPCSignedOutClient, story: StoryCode, text: string): readonly unknown[] {
+  // @ts-expect-error: a string where a text type goes
+  void signedOut.showPicture({ picture: text });
+  // @ts-expect-error: a literal where a text type goes
+  void signedOut.showPicture({ picture: "p" });
+  // @ts-expect-error: another text type
+  void signedOut.showPicture({ picture: story });
+  void signedOut.showPicture({ picture: PictureCode(story) });
+  // @ts-expect-error: a string among a text type's
+  const row: Frame["row"] = [PictureCode("p"), text];
+  const read: string = story;
+  return [row, read];
 }
 
 // @ts-expect-error: a case with no answer, as one added to the schema is

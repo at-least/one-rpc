@@ -979,6 +979,22 @@ internal data class Shelf(
 )
 
 @Serializable
+internal data class Told(
+    @SerialName("code") public val code: StoryCode,
+)
+
+/** Holds a text type in each way a field can, and in a case's struct. */
+@Serializable
+internal data class Frame(
+    @SerialName("picture") public val picture: PictureCode,
+    /** None where no story is told of it. */
+    @SerialName("story") public val story: StoryCode? = null,
+    @SerialName("row") public val row: List<PictureCode>,
+    @SerialName("gaps") public val gaps: List<StoryCode?>,
+    @SerialName("subject") public val subject: Subject,
+)
+
+@Serializable
 internal data class GET(
     @SerialName("path") public val path: String,
 )
@@ -1145,6 +1161,15 @@ internal data class Inherited(
     @SerialName("held") public val held: Inheritance,
     @SerialName("reserved") public val reserved: Reserved? = null,
 )
+
+/** What a picture is asked for by. */
+@JvmInline
+@Serializable
+internal value class PictureCode(public val rawValue: String)
+
+@JvmInline
+@Serializable
+internal value class StoryCode(public val rawValue: String)
 
 /** An app notes come from. */
 @JvmInline
@@ -1406,6 +1431,58 @@ internal sealed interface Attachment {
     }
 }
 
+@Serializable(with = Subject.OneRPCCases::class)
+internal sealed interface Subject {
+    public data class story(public val value: Told) : Subject
+
+    public data class nothing(public val value: Extra) : Subject
+
+    /** An object of one key, its case's name; one with none of them or two is refused. */
+    public object OneRPCCases : KSerializer<Subject> {
+        override val descriptor: SerialDescriptor =
+            buildClassSerialDescriptor("Subject") {
+                element("story", serializer<Told>().descriptor)
+                element("nothing", serializer<Extra>().descriptor)
+            }
+
+        override fun serialize(encoder: Encoder, value: Subject) {
+            encoder.ofJson().encodeStructure(descriptor) {
+                when (value) {
+                    is Subject.story -> encodeSerializableElement(descriptor, 0, serializer<Told>(), value.value)
+                    is Subject.nothing -> encodeSerializableElement(descriptor, 1, serializer<Extra>(), value.value)
+                }
+            }
+        }
+
+        override fun deserialize(decoder: Decoder): Subject =
+            decoder.ofJson().decodeStructure(descriptor) {
+                var read: Subject? = null
+                var first = CompositeDecoder.DECODE_DONE
+                var hasAnother = false
+                while (true) {
+                    val index = decodeElementIndex(descriptor)
+                    if (index == CompositeDecoder.DECODE_DONE) break
+                    if (read == null) {
+                        first = index
+                        read = decodeCase(index)
+                    } else {
+                        // a key written twice is read at its first, as Swift reads it
+                        decodeSerializableElement(descriptor, index, JsonElement.serializer())
+                        hasAnother = hasAnother || index != first
+                    }
+                }
+                read?.takeUnless { hasAnother }
+                    ?: throw decoder.notOneCase(descriptor, hasSeveral = read != null)
+            }
+
+        private fun CompositeDecoder.decodeCase(index: Int): Subject =
+            when (index) {
+                0 -> Subject.story(decodeSerializableElement(descriptor, 0, serializer<Told>()))
+                else -> Subject.nothing(decodeSerializableElement(descriptor, 1, serializer<Extra>()))
+            }
+    }
+}
+
 @Serializable(with = Inheritance.OneRPCCases::class)
 internal sealed interface Inheritance {
     public data class toString(public val value: Extra) : Inheritance
@@ -1513,6 +1590,18 @@ internal object CountShelves {
     )
 }
 
+internal object ShowPicture {
+    @Serializable
+    public data class Input(
+        @SerialName("picture") public val picture: PictureCode,
+    )
+
+    @Serializable
+    public data class Output(
+        @SerialName("frame") public val frame: Frame,
+    )
+}
+
 internal object Is {
     @Serializable
     public data class Input(
@@ -1592,6 +1681,14 @@ internal suspend fun OneRPCSignedOutTransport.countShelves(): CountShelves.Outpu
         send(OneRPCRequest(OneRPCVerb.POST, "CountShelves", "{}")),
         "CountShelves",
         serializer<CountShelves.Output>(),
+    )
+
+/** Shows a picture by its code. */
+internal suspend fun OneRPCSignedOutTransport.showPicture(input: ShowPicture.Input): ShowPicture.Output =
+    answer(
+        send(OneRPCRequest(OneRPCVerb.POST, "ShowPicture", body(input, "ShowPicture", serializer<ShowPicture.Input>()))),
+        "ShowPicture",
+        serializer<ShowPicture.Output>(),
     )
 
 internal suspend fun OneRPCSignedOutTransport.`is`(input: Is.Input) {

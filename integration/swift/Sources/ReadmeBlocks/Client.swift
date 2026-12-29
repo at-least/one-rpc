@@ -28,6 +28,12 @@ struct Screen {
   }
 }
 
+func pictureFile(stored: String) -> String {
+  let picture = API.PictureCode(rawValue: stored)
+  let file = "pictures/\(picture.rawValue).jpg"
+  return file
+}
+
 func written(albums: [API.Album]) throws -> Data {
   let bytes = try API.Catalog(albums: albums).json()
   return bytes

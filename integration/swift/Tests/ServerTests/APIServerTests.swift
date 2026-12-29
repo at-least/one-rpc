@@ -80,6 +80,11 @@ private struct SignedOut: OneRPCSignedOutHandler {
     shelves([], urlPath: "shelves")
   }
 
+  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output {
+    API.ShowPicture.Output(
+      frame: API.Frame(
+        picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
+  }
   func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
     var drafts = shelf(name: "draft of " + input.note.id)
     if input.note.origin != nil { drafts.top = input.note }
@@ -281,6 +286,9 @@ struct APIServerTests {
       try await client.whoAmI()
         == API.WhoAmI.Output(name: "ann", since: Date(timeIntervalSince1970: 1.5)))
     #expect(try await client.listShelves().urlPath == "shelves")
+    let picture = API.PictureCode(rawValue: "p1")
+    #expect(
+      try await client.showPicture(API.ShowPicture.Input(picture: picture)).frame.row == [picture])
     let full = errorBody("shelfIsFull", message: "take a note out first")
     await #expect(
       throws: OneRPCCallError<Never>.refused(method: "PutNote", status: 409, error: full)
@@ -990,6 +998,11 @@ private struct NoNumber: OneRPCSignedOutHandler {
     shelves([shelf(name: "", weight: .nan)], urlPath: "")
   }
 
+  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output {
+    API.ShowPicture.Output(
+      frame: API.Frame(
+        picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
+  }
   func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
     API.PutDraft.Output(shelf: shelf(name: ""))
   }
@@ -1008,6 +1021,11 @@ private struct NoNumber: OneRPCSignedOutHandler {
 private struct Full: OneRPCSignedOutHandler {
   func listShelves() async throws(Failure) -> API.ListShelves.Output { throw .shelfIsFull }
 
+  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output {
+    API.ShowPicture.Output(
+      frame: API.Frame(
+        picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
+  }
   func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
     throw .shelfIsFull
   }
@@ -1034,6 +1052,13 @@ private struct AtTheDesk: OneRPCSignedOutHandler {
     shelves([], urlPath: "")
   }
 
+  @Desk func showPicture(_ input: API.ShowPicture.Input) async throws(Failure)
+    -> API.ShowPicture.Output
+  {
+    API.ShowPicture.Output(
+      frame: API.Frame(
+        picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
+  }
   @Desk func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
     API.PutDraft.Output(shelf: shelf(name: "", weight: .nan))
   }

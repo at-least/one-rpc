@@ -829,4 +829,23 @@ struct APIClientTests {
   @Test func aBodyWithALeadingByteOrderMarkIsRead() async throws {
     try await Transport(status: 200, body: "\u{FEFF}{}").ping()
   }
+
+  @Test func aTextTypeIsSentAndReadAsItsPlainText() async throws {
+    let transport = Transport(
+      status: 200,
+      body:
+        #"{"frame":{"picture":"p1","story":"s1","row":["p2"],"gaps":["s2",null],"subject":{"story":{"code":"s3"}}}}"#
+    )
+    let output = try await transport.showPicture(
+      API.ShowPicture.Input(picture: API.PictureCode(rawValue: "p\"1")))
+    let sent = await transport.sent.requests
+    #expect(sent.map(\.body) == [Data(#"{"picture":"p\"1"}"#.utf8)])
+    #expect(
+      output.frame
+        == API.Frame(
+          picture: API.PictureCode(rawValue: "p1"), story: API.StoryCode(rawValue: "s1"),
+          row: [API.PictureCode(rawValue: "p2")], gaps: [API.StoryCode(rawValue: "s2"), nil],
+          subject: .story(API.Told(code: API.StoryCode(rawValue: "s3")))))
+    #expect([output.frame.picture: 1][API.PictureCode(rawValue: "p1")] == 1)
+  }
 }

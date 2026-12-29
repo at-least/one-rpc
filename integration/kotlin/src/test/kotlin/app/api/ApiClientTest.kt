@@ -1471,4 +1471,23 @@ class ApiClientTest {
             files.groupBy(String::lowercase).values.filter { it.size > 1 },
         )
     }
+
+    @Test
+    fun aTextTypeIsSentAndReadAsItsPlainText() {
+        val answer =
+            """{"frame":{"picture":"p1","story":"s1","row":["p2"],"gaps":["s2",null],"subject":{"story":{"code":"s3"}}}}"""
+        val input = ShowPicture.Input(PictureCode("p\"1"))
+        val output = result { transport(200, answer).showPicture(input) }
+        assertEquals(listOf("""{"picture":"p\"1"}"""), sent.map { it.body })
+        val frame =
+            Frame(
+                picture = PictureCode("p1"),
+                story = StoryCode("s1"),
+                row = listOf(PictureCode("p2")),
+                gaps = listOf(StoryCode("s2"), null),
+                subject = Subject.story(Told(StoryCode("s3"))),
+            )
+        assertEquals(ShowPicture.Output(frame), output)
+        assertEquals(1, mapOf(output.frame.picture to 1)[PictureCode("p1")])
+    }
 }

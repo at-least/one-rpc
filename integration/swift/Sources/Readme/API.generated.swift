@@ -106,6 +106,24 @@ public enum API: Sendable {
     }
   }
 
+  /// What a picture is stored under.
+  public struct PictureCode: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+  }
+
+  /// What a story is opened by.
+  public struct StoryCode: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+  }
+
   /// Who signs the caller in.
   public struct Provider: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
@@ -220,6 +238,43 @@ public enum API: Sendable {
     }
   }
 
+  public enum AddPicture: Sendable {
+    /// Relative to the server's base URL, as pathPrefix is.
+    public static let path = API.pathPrefix + "AddPicture"
+
+    public struct Input: Codable, Hashable, Sendable {
+      public var picture: PictureCode
+      public var story: StoryCode?
+
+      public init(
+        picture: PictureCode,
+        story: StoryCode? = nil
+      ) {
+        self.picture = picture
+        self.story = story
+      }
+
+      enum CodingKeys: String, CodingKey {
+        case picture = "picture"
+        case story = "story"
+      }
+    }
+
+    public struct Output: Codable, Hashable, Sendable {
+      public var pictures: [PictureCode]
+
+      public init(
+        pictures: [PictureCode]
+      ) {
+        self.pictures = pictures
+      }
+
+      enum CodingKeys: String, CodingKey {
+        case pictures = "pictures"
+      }
+    }
+  }
+
   public enum SignIn: Sendable {
     /// Relative to the server's base URL, as pathPrefix is.
     public static let path = API.pathPrefix + "SignIn"
@@ -314,6 +369,10 @@ extension OneRPCSignedInTransport {
   /// Keeps the note in place of the one of the same id.
   public func putNote(_ input: API.PutNote.Input) async throws(OneRPCCallError<Failure>) -> API.PutNote.Output {
     try await OneRPCCallError.answer(posting: input, to: "PutNote", send: send)
+  }
+
+  public func addPicture(_ input: API.AddPicture.Input) async throws(OneRPCCallError<Failure>) -> API.AddPicture.Output {
+    try await OneRPCCallError.answer(posting: input, to: "AddPicture", send: send)
   }
 }
 

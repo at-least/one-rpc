@@ -700,7 +700,7 @@ struct GenerateTests {
   }
 
   private static let topRule =
-    "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, enums of known values, enum Name: String { case a, b }, enums of structs, enum Name { case a(Struct), b(Other) }, and methods, enum Name: SignedIn (or : SignedOut, or : Get)"
+    "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, text types, struct Name: String {}, enums of known values, enum Name: String { case a, b }, enums of structs, enum Name { case a(Struct), b(Other) }, and methods, enum Name: SignedIn (or : SignedOut, or : Get)"
 
   @Test(arguments: [
     ("final class Put: Get {}", "a class", "Get"),
@@ -741,7 +741,7 @@ struct GenerateTests {
   @Test(arguments: [
     ("let limit = 10", "let limit"), ("var count: Int = 0, total = 1", "var count, total"),
     ("func helper() -> Int { 1 }", "the function helper"),
-    ("typealias Name = String", "the typealias Name"),
+    ("typealias Name = Int", "the typealias Name"),
     ("print(1)", "the code `print(1)`"),
   ])
   func whatTheTopLevelDoesNotHoldIsRefusedWithWhatItHolds(source: String, what: String) {
@@ -778,8 +778,8 @@ struct GenerateTests {
       refusal(of: withKotlin(), schema: sources) == """
         OneRPC: \(fixtureFolder)A.swift:3: PutNote declares no struct Output; a method's answer is written struct Output { … } inside it, with no fields when it answers nothing
         OneRPC: \(fixtureFolder)A.swift:6: the function helper is at the schema's top level, where nothing reads it; \(Self.topRule); take it out
-        OneRPC: \(fixtureFolder)B.swift:1: Note is written : Codable; \(Self.inheritsNothing)
-        OneRPC: \(fixtureFolder)B.swift:2: Note.id has type UUID, and no schema struct or enum UUID is declared; \(Self.typeRule)
+        OneRPC: \(fixtureFolder)B.swift:1: Note is written : Codable; \(Self.inheritsNothing("Note"))
+        OneRPC: \(fixtureFolder)B.swift:2: Note.id has type UUID, and no schema struct, text type or enum UUID is declared; \(Self.typeRule)
         OneRPC: no error body is declared under \(fixtureFolder); declare the one schema struct written : Error, which a response of another status than 200 holds: struct ErrorBody: Error { var code: String }
         """)
   }
@@ -872,19 +872,19 @@ struct GenerateTests {
   @Test(arguments: [
     (
       "struct Inner { var m: Int }\nstruct Outer: Codable { var inner: Inner }",
-      "OneRPC: \(fixtureFolder)A.swift:2: Outer is written : Codable; \(inheritsNothing)"
+      "OneRPC: \(fixtureFolder)A.swift:2: Outer is written : Codable; \(inheritsNothing("Outer"))"
     ),
     (
       "struct Outer: Codable { var inner: Inner }\nstruct Inner { var m: Int }",
-      "OneRPC: \(fixtureFolder)A.swift:1: Outer is written : Codable; \(inheritsNothing)"
+      "OneRPC: \(fixtureFolder)A.swift:1: Outer is written : Codable; \(inheritsNothing("Outer"))"
     ),
     (
       "struct Inner { var m: Missing }\nstruct Outer: Codable { var inner: Inner }",
-      "OneRPC: \(fixtureFolder)A.swift:1: Inner.m has type Missing, and no schema struct or enum Missing is declared; \(typeRule)\nOneRPC: \(fixtureFolder)A.swift:2: Outer is written : Codable; \(inheritsNothing)"
+      "OneRPC: \(fixtureFolder)A.swift:1: Inner.m has type Missing, and no schema struct, text type or enum Missing is declared; \(typeRule)\nOneRPC: \(fixtureFolder)A.swift:2: Outer is written : Codable; \(inheritsNothing("Outer"))"
     ),
     (
       "struct Outer: Codable { var inner: Inner }\nstruct Inner { var m: Missing }",
-      "OneRPC: \(fixtureFolder)A.swift:1: Outer is written : Codable; \(inheritsNothing)\nOneRPC: \(fixtureFolder)A.swift:2: Inner.m has type Missing, and no schema struct or enum Missing is declared; \(typeRule)"
+      "OneRPC: \(fixtureFolder)A.swift:1: Outer is written : Codable; \(inheritsNothing("Outer"))\nOneRPC: \(fixtureFolder)A.swift:2: Inner.m has type Missing, and no schema struct, text type or enum Missing is declared; \(typeRule)"
     ),
   ])
   func aStructThatInheritsReachesWhatItHoldsWhereverEitherIsDeclared(source: String, want: String) {
@@ -902,7 +902,7 @@ struct GenerateTests {
       refusal(of: withKotlin(), schema: ["A.swift": source], errorBody: true) == """
         OneRPC: \(fixtureFolder)A.swift:1: the method put is declared here and at \(fixtureFolder)A.swift:2; take one out
         OneRPC: \(fixtureFolder)A.swift:1: a method is named put; begin its name with a capital letter A to Z, Put; its name is its path, so the path changes with it
-        OneRPC: \(fixtureFolder)A.swift:1: put.Input.x has type Missing, and no schema struct or enum Missing is declared; \(Self.typeRule)
+        OneRPC: \(fixtureFolder)A.swift:1: put.Input.x has type Missing, and no schema struct, text type or enum Missing is declared; \(Self.typeRule)
         OneRPC: \(fixtureFolder)A.swift:2: put.Input.note is written with let; a field is written var note: Type
         """)
   }
@@ -952,7 +952,7 @@ struct GenerateTests {
     "a CodingKeys enum holds cases alone, \(keysWritten)"
 
   private static let typeRule =
-    "a field's type is String, Bool, Int, Int64, Double, Date, T?, [T], a schema struct, an enum of known values, enum Name: String { case a, b }, or an enum of structs, enum Name { case a(Struct), b(Other) }"
+    "a field's type is String, Bool, Int, Int64, Double, Date, T?, [T], a schema struct, a text type, struct Name: String {}, an enum of known values, enum Name: String { case a, b }, or an enum of structs, enum Name { case a(Struct), b(Other) }"
 
   @Test(arguments: [
     (
@@ -1033,18 +1033,18 @@ struct GenerateTests {
     ),
     (
       "struct A { var any: Any }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.any has type Any, and no schema struct or enum Any is declared; \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.any has type Any, and no schema struct, text type or enum Any is declared; \(typeRule)"
     ),
     (
       "struct A { var n: Int32 }",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.n has type Int32, and no schema struct or enum Int32 is declared; \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:1: A.n has type Int32, and no schema struct, text type or enum Int32 is declared; \(typeRule)"
     ),
     (
       "enum Kind { case a }\nstruct A { var kind: [Kind] }",
       "OneRPC: \(fixtureFolder)Wire/A.swift:1: Kind is written enum Kind; \(wrongEnum("Kind"))"
     ),
     (
-      "typealias Name = String\nstruct A { var name: Name }",
+      "typealias Name = Int\nstruct A { var name: Name }",
       "OneRPC: \(fixtureFolder)Wire/A.swift:1: the typealias Name is at the schema's top level, where nothing reads it; \(topRule); take it out"
     ),
     (
@@ -1169,7 +1169,7 @@ struct GenerateTests {
     ),
     (
       "struct A { var b: B }\nstruct B {\n  var a: String\n  var n: Int32\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no schema struct or enum Int32 is declared; \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:4: B.n has type Int32, and no schema struct, text type or enum Int32 is declared; \(typeRule)"
     ),
     (
       "struct A { var count: Int { willSet { print(newValue) } } }",
@@ -1197,7 +1197,7 @@ struct GenerateTests {
     ),
     (
       "struct A {\n  var a: String,\n    b: Missing\n}",
-      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.b has type Missing, and no schema struct or enum Missing is declared; \(typeRule)"
+      "OneRPC: \(fixtureFolder)Wire/A.swift:3: A.b has type Missing, and no schema struct, text type or enum Missing is declared; \(typeRule)"
     ),
     (
       "struct A {\n  var a: String\n  var a: Int\n}",
@@ -1289,7 +1289,7 @@ struct GenerateTests {
         OneRPC: \(fixtureFolder)A.swift:1: A.c's JSON name "$" holds a quote, a dollar sign or a tab, and no schema can keep it; write another, and the key on the wire changes with it
         OneRPC: \(fixtureFolder)A.swift:1: A.d has type [Date??], an optional of an optional, which JSON cannot tell from an optional; write [Date?]
         OneRPC: \(fixtureFolder)A.swift:1: A.e has type [[Missing]??]?, an optional of an optional, which JSON cannot tell from an optional; write [[Missing]?]?
-        OneRPC: \(fixtureFolder)A.swift:1: A.f has type Missing?, and no schema struct or enum Missing is declared; \(Self.typeRule)
+        OneRPC: \(fixtureFolder)A.swift:1: A.f has type Missing?, and no schema struct, text type or enum Missing is declared; \(Self.typeRule)
         OneRPC: \(fixtureFolder)A.swift:1: A.f's JSON name "" is empty, and no schema can keep it; write another, and the key on the wire changes with it
         OneRPC: \(fixtureFolder)A.swift:1: A.g has type [Date?]?, a list of times, which the apps cannot read; write a list of a schema struct that holds the Date
         OneRPC: \(fixtureFolder)A.swift:1: A.d and A.g have one JSON name, "d"; give one another raw value in CodingKeys
@@ -1391,8 +1391,9 @@ struct GenerateTests {
   private static let methodsOwn =
     "a method or a method's own Input or Output, which no field holds; declare what two methods hold as a schema struct at the top level"
 
-  private static let inheritsNothing =
-    "write : Error alone on the error body, : Document alone on a document and nothing on another struct, as the generated type is Codable, Hashable and Sendable already"
+  private static func inheritsNothing(_ name: String) -> String {
+    "write : Error alone on the error body, : Document alone on a document, : String alone on a text type, struct \(name): String {}, and nothing on another struct, as the generated type is Codable, Hashable and Sendable already"
+  }
 
   private static let partInheritsNothing =
     "take it out, a method's own Input and Output inherit nothing, as the generated type is Codable, Hashable and Sendable already"
@@ -1548,11 +1549,11 @@ struct GenerateTests {
     ),
     (
       "struct E: Swift.Error {}\nenum Put: SignedIn \(emptyTypes)",
-      "OneRPC: \(fixtureFolder)A.swift:1: E is written : Swift.Error; \(inheritsNothing)"
+      "OneRPC: \(fixtureFolder)A.swift:1: E is written : Swift.Error; \(inheritsNothing("E"))"
     ),
     (
       "struct A: Codable {}\nenum Put: SignedIn { struct Input { var a: [A] }; struct Output {} }",
-      "OneRPC: \(fixtureFolder)A.swift:1: A is written : Codable; \(inheritsNothing)"
+      "OneRPC: \(fixtureFolder)A.swift:1: A is written : Codable; \(inheritsNothing("A"))"
     ),
     (
       "enum Put: SignedIn {\n  struct Input {\n    struct Body: Error {}\n    var b: [Body]\n  }\n  struct Output {}\n}",
@@ -1643,7 +1644,7 @@ struct GenerateTests {
   @Test func aFaultOfTheSchemaAsAWholeIsToldAfterEveryFaultOfAFile() {
     #expect(
       refusal(of: withKotlin(), schema: ["A.swift": "struct A {\n  var id: UUID\n}"]) == """
-        OneRPC: \(fixtureFolder)A.swift:2: A.id has type UUID, and no schema struct or enum UUID is declared; \(Self.typeRule)
+        OneRPC: \(fixtureFolder)A.swift:2: A.id has type UUID, and no schema struct, text type or enum UUID is declared; \(Self.typeRule)
         OneRPC: no method is declared under \(fixtureFolder); a method is written enum Name: SignedIn { struct Input { … }; struct Output { … } }, or SignedOut, or Get with an Output alone
         OneRPC: no error body is declared under \(fixtureFolder); declare the one schema struct written : Error, which a response of another status than 200 holds: struct ErrorBody: Error { var code: String }
         """)
@@ -1682,11 +1683,11 @@ struct GenerateTests {
     ("struct D: Document { var a: Int? }", "D \(noField)"),
     (
       "struct D: Document, Error { var a: Int }",
-      "D is written : Document, Error; \(inheritsNothing)"
+      "D is written : Document, Error; \(inheritsNothing("D"))"
     ),
     (
       "struct D: Document, Codable { var a: Int }",
-      "D is written : Document, Codable; \(inheritsNothing)"
+      "D is written : Document, Codable; \(inheritsNothing("D"))"
     ),
     (
       "struct D: Document { var json: String }",
@@ -1912,7 +1913,7 @@ struct GenerateTests {
   @Test(arguments: [
     (
       "enum Kind: String {}",
-      "Kind has no case; give it one for each value known today, case name or case name = \"wire_value\", or write its fields as String and take it out"
+      "Kind has no case; give it one for each value known today, case name or case name = \"wire_value\", or write it struct Kind: String {}, a text type, where its values are not known"
     ),
     (
       "enum Kind: String { case a(Int) }",
@@ -2064,6 +2065,182 @@ struct GenerateTests {
     ),
   ])
   func anEnumOfKnownValuesIsDeclaredNamedAndReachedAsASchemaStructIs(source: String, want: String) {
+    #expect(
+      refusal(of: withKotlin(), schema: ["A.swift": source], errorBody: true)
+        == "OneRPC: \(fixtureFolder)A.swift:\(want)")
+  }
+
+  @Test func aTextTypeIsATypeOfItsOwnInEachLanguage() throws {
+    let source = """
+      /// The code a picture is known by.
+      struct PictureCode: String {}
+      struct Shelf: String {}
+      enum Subject { case picture(Held), nothing(Bare) }
+      struct Held { var code: PictureCode }
+      struct Bare {}
+      struct Link {
+        var code: PictureCode
+        var others: [PictureCode]
+        var last: PictureCode?
+        var rows: [[PictureCode?]]?
+        var shelf: Shelf
+        var subject: Subject
+        var at: Date?
+      }
+      """
+    let schema = reaching(["Link"]).merging(["A.swift": source]) { $1 }
+    var config = withKotlin()
+    let written = try generate(config, schema: schema)
+    let (swift, kotlin) = (try #require(written[apiFile]), try #require(written[kotlinFile]))
+    for want in [
+      """
+        /// The code a picture is known by.
+        public struct PictureCode: RawRepresentable, Codable, Hashable, Sendable {
+          public let rawValue: String
+
+          public init(rawValue: String) {
+            self.rawValue = rawValue
+          }
+        }
+
+      """,
+      "  public struct Shelf: RawRepresentable, Codable, Hashable, Sendable {\n",
+      "      code: PictureCode,\n      others: [PictureCode],\n      last: PictureCode? = nil,\n      rows: [[PictureCode?]]? = nil,\n",
+      "    self.code = try c.decode(API.PictureCode.self, forKey: .code)\n",
+      "    self.rows = try c.decodeIfPresent([[API.PictureCode?]].self, forKey: .rows)\n",
+    ] {
+      #expect(swift.contains(want), "the Swift file has no\n\(want)in\n\(swift)")
+    }
+    #expect(!swift.contains("ExpressibleBy"), "a literal alone makes one in\n\(swift)")
+    let code = """
+      /** The code a picture is known by. */
+      @JvmInline
+      @Serializable
+      public value class PictureCode(public val rawValue: String)
+
+      """
+    #expect(kotlin.contains(code), "the Kotlin file is\n\(kotlin)")
+    for want in [
+      "val code: PictureCode,\n", "val others: List<PictureCode>,\n",
+      "val last: PictureCode? = null,\n", "val rows: List<List<PictureCode?>>? = null,\n",
+    ] {
+      #expect(kotlin.contains(want), "the Kotlin file has no \(want)")
+    }
+    config.kotlin?.visibility = .internal
+    let closed = try #require(try generate(config, schema: schema)[kotlinFile])
+    #expect(
+      closed.contains(code.replacing("public value class", with: "internal value class")),
+      "the Kotlin file is\n\(closed)")
+  }
+
+  @Test(arguments: [
+    "enum Put: SignedIn { struct Input { var code: Code }; struct Output {} }",
+    "enum Put: SignedIn { struct Input {}; struct Output { var codes: [Code] } }",
+    "struct Page: Document { var code: Code }\nenum Put: SignedIn \(emptyTypes)",
+    "struct E: Error { var code: Code }\nenum Put: SignedIn \(emptyTypes)",
+  ])
+  func aTextTypeIsHeldByAMethodADocumentAndTheErrorBody(source: String) throws {
+    let written = try generate(
+      withKotlin(), schema: ["A.swift": "struct Code: String {}\n" + source],
+      errorBody: !source.contains(": Error"))
+    let swift = try #require(written[apiFile])
+    #expect(swift.contains("  public struct Code: RawRepresentable, "))
+  }
+
+  private static func textAlone(_ extra: String) -> String {
+    "Code is written with \(extra); a text type is written struct Code: String {} alone, and the generated type is public"
+  }
+
+  private static func holdsNothing(_ member: String) -> String {
+    "Code has \(member); a text type is one string on the wire and holds nothing, struct Code: String {}, and a schema struct, whose fields are an object's, is written with no : String, struct Code { var field: Type }; take one of the two out"
+  }
+
+  @Test(arguments: [
+    ("struct Code: String { var value: String }", holdsNothing("the member `var value: String`")),
+    ("struct Code: String { let value = 1 }", holdsNothing("the member `let value = 1`")),
+    ("struct Code: String { case a }", holdsNothing("a case")),
+    ("struct Code: String { func check() {} }", holdsNothing("the function check")),
+    ("struct Code: String { init(a: Int) {} }", holdsNothing("an init")),
+    ("struct Code: String { typealias A = Int }", holdsNothing("the member `typealias A = Int`")),
+    (
+      "struct Code: String { struct Inner: String {} }",
+      "Inner is declared inside Code; declare it at the top level, struct Inner: String {}"
+    ),
+    ("public struct Code: String {}", textAlone("public")),
+    ("@frozen struct Code: String {}", textAlone("@frozen")),
+    (
+      "struct Code: String, Codable {}",
+      "Code is written : String, Codable; \(inheritsNothing("Code"))"
+    ),
+    (
+      "struct Code: String, Document {}",
+      "Code is written : String, Document; \(inheritsNothing("Code"))"
+    ),
+    (
+      "struct Code: String, Error {}", "Code is written : String, Error; \(inheritsNothing("Code"))"
+    ),
+    ("struct Code: Swift.String {}", "Code is written : Swift.String; \(inheritsNothing("Code"))"),
+    (
+      "typealias Code = String",
+      "the typealias Code is at the schema's top level, where nothing reads it; \(topRule); write it as a text type, struct Code: String {}, or take it out"
+    ),
+  ])
+  func aTextTypeThatIsNotOneNameOfAStringIsRefused(source: String, want: String) {
+    #expect(
+      kotlin(held: ["Code"], ["A.swift": source]) == "OneRPC: \(fixtureFolder)A.swift:1: \(want)")
+  }
+
+  @Test(arguments: [
+    (
+      "enum Put: SignedIn {\n  struct Input { var code: Code }\n  struct Code: String {}\n  struct Output {}\n}",
+      "3: Code is declared inside Put; declare it at the top level, struct Code: String {}"
+    ),
+    (
+      "enum Put: SignedIn {\n  struct Input: String {}\n  struct Output {}\n}",
+      "2: Put.Input is written : String; \(partInheritsNothing)"
+    ),
+    (
+      "enum Put: SignedIn \(emptyTypes)\nstruct Code: String {}",
+      "2: Code is declared and no method or document reaches it; hold it in a field of a method's Input or Output or of a document, or take it out"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var code: Code }; struct Output {} }\nstruct Code: String {}\nstruct Code {}",
+      "2: the text type Code is declared here and at \(fixtureFolder)A.swift:3; take one out"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var code: Code }; struct Output {} }\nstruct Code: String {}\nenum Code: String { case a }",
+      "2: the text type Code is declared here and at \(fixtureFolder)A.swift:3; take one out"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var put: [Put] }; struct Output {} }\nstruct Put: String {}",
+      "1: Put is a method here and a text type at \(fixtureFolder)A.swift:2; the generated files hold both under one name, so give the text type another name, as the method's is its path"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var long: Long }; struct Output {} }\nstruct Long: String {}",
+      "2: a text type is named Long, a name the generated files use; give it another name"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var code: code }; struct Output {} }\nstruct code: String {}",
+      "2: a text type is named code; begin its name with a capital letter A to Z, Code"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var a: Code; var b: CODE }; struct Output {} }\nstruct Code: String {}\nstruct CODE: String {}",
+      "3: a text type is named CODE, which differs in capitals alone from Code at \(fixtureFolder)A.swift:2: Kotlin's compiler writes a file of each class by its name, and a Mac holds the two as one, so one class is lost; give it another name"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var one: One }; struct Output {} }\nenum One { case a(Code), b(B) }\nstruct Code: String {}\nstruct B {}",
+      "2: One.a holds Code, which is a text type; hold it in a field of a schema struct, case a(Struct)"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var code: code }; struct Output { var code: Code } }\nstruct Code: String {}",
+      "1: Put.Input.code has type code, and no schema struct, text type or enum code is declared; hold Code, declared at \(fixtureFolder)A.swift:2, var code: Code, or write another type; \(typeRule)"
+    ),
+    (
+      "enum Put: SignedIn { struct Input { var code: Code }; struct Output {} }\nstruct Code: String {\n#if DEBUG\n  var b: Int\n#endif\n}",
+      "3: \(holdsNothing("members under #if"))"
+    ),
+  ])
+  func aTextTypeIsDeclaredNamedAndReachedAsASchemaStructIs(source: String, want: String) {
     #expect(
       refusal(of: withKotlin(), schema: ["A.swift": source], errorBody: true)
         == "OneRPC: \(fixtureFolder)A.swift:\(want)")

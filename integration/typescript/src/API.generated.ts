@@ -47,6 +47,14 @@ export interface OneRPCUnknown {
   readonly unknown: string;
 }
 
+declare const oneRPCText: unique symbol;
+
+/**
+ * What a text type of the schema is: a string wherever one is read, as a key, in a template or compared, and neither a
+ * string nor another text type is given for it. The function of the type's own name makes one.
+ */
+export type OneRPCText<N extends string> = string & { readonly [oneRPCText]: N };
+
 /**
  * A text that is not read as a type of the schema, or a value to write that JSON cannot hold or that is of another kind
  * than goes there. The message begins with nameOfTheWhole, what the caller calls the whole text or value, and says where
@@ -337,6 +345,11 @@ function whole(text: string): string {
   return text;
 }
 
+/** Of a value that untyped code gives for a string too. */
+function isText<N extends string>(value: string): value is OneRPCText<N> {
+  return typeof value === "string";
+}
+
 const read = {
   text: (json: unknown): string => {
     if (typeof json === "string") {
@@ -406,6 +419,17 @@ const read = {
       const text = read.text(json);
       return values.find((value) => value === text) ?? { unknown: text };
     };
+  },
+  /** The text as the text type of this name. */
+  madeText: <N extends string>(name: N, text: string): OneRPCText<N> => {
+    if (isText<N>(text)) {
+      return text;
+    }
+    throw expected("a string", text).withNameOfTheWhole(`the text of a ${name}`);
+  },
+  /** A text type's string, whose function make is. */
+  textAs: <T>(make: (text: string) => T): ((json: unknown) => T) => {
+    return (json) => make(read.text(json));
   },
   /** The one key of cases that fields has; one with none of them or two is refused. */
   oneOf: <T extends string>(fields: OneRPCFields, cases: readonly T[]): T => {
@@ -628,6 +652,20 @@ export interface Shelf {
   readonly attachment?: Attachment | undefined;
 }
 
+export interface Told {
+  readonly code: StoryCode;
+}
+
+/** Holds a text type in each way a field can, and in a case's struct. */
+export interface Frame {
+  readonly picture: PictureCode;
+  /** None where no story is told of it. */
+  readonly story?: StoryCode | undefined;
+  readonly row: readonly PictureCode[];
+  readonly gaps: readonly (StoryCode | undefined)[];
+  readonly subject: Subject;
+}
+
 export interface GET {
   readonly path: string;
 }
@@ -787,6 +825,21 @@ export interface Inherited {
   readonly maker?: string | undefined;
   readonly held: Inheritance;
   readonly reserved?: Reserved | undefined;
+}
+
+/** What a picture is asked for by. */
+export type PictureCode = OneRPCText<"PictureCode">;
+
+/** Makes a PictureCode of a text. A string becomes a PictureCode in no other way. */
+export function PictureCode(text: string): PictureCode {
+  return read.madeText("PictureCode", text);
+}
+
+export type StoryCode = OneRPCText<"StoryCode">;
+
+/** Makes a StoryCode of a text. A string becomes a StoryCode in no other way. */
+export function StoryCode(text: string): StoryCode {
+  return read.madeText("StoryCode", text);
 }
 
 /** An app notes come from. */
@@ -959,6 +1012,10 @@ export type Attachment =
   | { readonly kind: "value"; readonly value: Extra }
   | { readonly kind: "encode"; readonly value: Extra };
 
+export type Subject =
+  | { readonly kind: "story"; readonly value: Told }
+  | { readonly kind: "nothing"; readonly value: Extra };
+
 export type Inheritance =
   | { readonly kind: "toString"; readonly value: Extra }
   | { readonly kind: "constructor"; readonly value: Extra }
@@ -1005,6 +1062,16 @@ export namespace ListShelves {
 export namespace CountShelves {
   export interface Output {
     readonly count: number;
+  }
+}
+
+export namespace ShowPicture {
+  export interface Input {
+    readonly picture: PictureCode;
+  }
+
+  export interface Output {
+    readonly frame: Frame;
   }
 }
 
@@ -1199,6 +1266,40 @@ function Shelf$write(value: Shelf): string {
     write.optionalField("opened", value.opened, write.time),
     write.optionalField("aliases", value.aliases, write.list(write.optional(write.text))),
     write.optionalField("attachment", value.attachment, Attachment$write),
+  ]);
+}
+
+function Told$read(json: unknown): Told {
+  const fields = read.fields(json);
+  return {
+    code: read.field(fields, "code", read.textAs(StoryCode)),
+  };
+}
+
+function Told$write(value: Told): string {
+  write.object(value);
+  return write.fields([write.field("code", value.code, write.text)]);
+}
+
+function Frame$read(json: unknown): Frame {
+  const fields = read.fields(json);
+  return {
+    picture: read.field(fields, "picture", read.textAs(PictureCode)),
+    story: read.optionalField(fields, "story", read.textAs(StoryCode)),
+    row: read.field(fields, "row", read.list(read.textAs(PictureCode))),
+    gaps: read.field(fields, "gaps", read.list(read.optional(read.textAs(StoryCode)))),
+    subject: read.field(fields, "subject", Subject$read),
+  };
+}
+
+function Frame$write(value: Frame): string {
+  write.object(value);
+  return write.fields([
+    write.field("picture", value.picture, write.text),
+    write.optionalField("story", value.story, write.text),
+    write.field("row", value.row, write.list(write.text)),
+    write.field("gaps", value.gaps, write.list(write.optional(write.text))),
+    write.field("subject", value.subject, Subject$write),
   ]);
 }
 
@@ -1649,6 +1750,30 @@ function CountShelves$Output$write(value: CountShelves.Output): string {
   return write.fields([write.field("count", value.count, write.whole)]);
 }
 
+function ShowPicture$Input$read(json: unknown): ShowPicture.Input {
+  const fields = read.fields(json);
+  return {
+    picture: read.field(fields, "picture", read.textAs(PictureCode)),
+  };
+}
+
+function ShowPicture$Input$write(value: ShowPicture.Input): string {
+  write.object(value);
+  return write.fields([write.field("picture", value.picture, write.text)]);
+}
+
+function ShowPicture$Output$read(json: unknown): ShowPicture.Output {
+  const fields = read.fields(json);
+  return {
+    frame: read.field(fields, "frame", Frame$read),
+  };
+}
+
+function ShowPicture$Output$write(value: ShowPicture.Output): string {
+  write.object(value);
+  return write.fields([write.field("frame", value.frame, Frame$write)]);
+}
+
 function Is$Input$read(json: unknown): Is.Input {
   const fields = read.fields(json);
   return {
@@ -1775,6 +1900,29 @@ function Attachment$write(value: Attachment): string {
   }
 }
 
+function Subject$read(json: unknown): Subject {
+  const fields = read.fields(json);
+  const kind = read.oneOf(fields, ["story", "nothing"]);
+  switch (kind) {
+    case "story":
+      return { kind, value: read.field(fields, kind, Told$read) };
+    case "nothing":
+      return { kind, value: read.field(fields, kind, Extra$read) };
+  }
+}
+
+function Subject$write(value: Subject): string {
+  write.object(value);
+  switch (value.kind) {
+    case "story":
+      return write.fields([write.field(value.kind, value.value, Told$write)]);
+    case "nothing":
+      return write.fields([write.field(value.kind, value.value, Extra$write)]);
+    default:
+      throw write.noneOf(["story", "nothing"]);
+  }
+}
+
 function Inheritance$read(json: unknown): Inheritance {
   const fields = read.fields(json);
   const kind = read.oneOf(fields, ["toString", "constructor", "valueOf"]);
@@ -1812,6 +1960,8 @@ export const OneRPCJson = {
   Clipping: oneRPCType<Clipping>(Clipping$read, Clipping$write),
   Extra: oneRPCType<Extra>(Extra$read, Extra$write),
   Shelf: oneRPCType<Shelf>(Shelf$read, Shelf$write),
+  Told: oneRPCType<Told>(Told$read, Told$write),
+  Frame: oneRPCType<Frame>(Frame$read, Frame$write),
   GET: oneRPCType<GET>(GET$read, GET$write),
   ErrorBody: oneRPCType<ErrorBody>(ErrorBody$read, ErrorBody$write),
   Album: oneRPCType<Album>(Album$read, Album$write),
@@ -1832,6 +1982,10 @@ export const OneRPCJson = {
   },
   CountShelves: {
     Output: oneRPCType<CountShelves.Output>(CountShelves$Output$read, CountShelves$Output$write),
+  },
+  ShowPicture: {
+    Input: oneRPCType<ShowPicture.Input>(ShowPicture$Input$read, ShowPicture$Input$write),
+    Output: oneRPCType<ShowPicture.Output>(ShowPicture$Output$read, ShowPicture$Output$write),
   },
   Is: {
     Input: oneRPCType<Is.Input>(Is$Input$read, Is$Input$write),
@@ -1884,6 +2038,11 @@ export class OneRPCSignedOutClient {
   /** How many shelves there are, counted at each call. */
   async countShelves(): Promise<CountShelves.Output> {
     return client.post(this.#send, "CountShelves", undefined, write.nothing, CountShelves$Output$read);
+  }
+
+  /** Shows a picture by its code. */
+  async showPicture(input: ShowPicture.Input): Promise<ShowPicture.Output> {
+    return client.post(this.#send, "ShowPicture", input, ShowPicture$Input$write, ShowPicture$Output$read);
   }
 
   async is(input: Is.Input): Promise<void> {

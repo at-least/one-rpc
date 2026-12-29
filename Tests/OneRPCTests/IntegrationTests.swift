@@ -272,6 +272,7 @@ private func shape(of type: FieldType, emptyStructures: Set<StructName>) throws 
   let leafShape: String? =
     switch leaf {
     case .string: "string"
+    case .text: "text type"
     case .bool: "bool"
     case .int: "int"
     case .int64: "int64"
@@ -298,7 +299,7 @@ extension Wire {
     switch self {
     case .structure(let name): name
     case .list(let item): item.type.structure
-    case .string, .bool, .int, .int64, .double, .known, .choice: nil
+    case .string, .text, .bool, .int, .int64, .double, .known, .choice: nil
     }
   }
 }
@@ -422,7 +423,7 @@ struct IntegrationTests {
 
   @Test func everyTypesSampleSetsEachFieldToAValueOfItsOwn() throws {
     let wire = try fixture()
-    #expect(wire.structures.count == 26)
+    #expect(wire.structures.count == 30)
     for structure in wire.structures {
       let sample = try wire.sample(of: structure)
       guard case .object(let fields) = sample else {
@@ -486,7 +487,7 @@ struct IntegrationTests {
       try wire.structures.flatMap(\.fields).map { try shape(of: $0.type, emptyStructures: empty) })
     let leaves = [
       "String", "Bool", "Int", "Int64", "Double", "Date", "Note", "Extra", "NoteApp",
-      "Attachment", "Int8",
+      "Attachment", "PictureCode", "Int8",
       "Int16", "Int32",
       "UInt", "UInt64",
       "Float", "Any", "[String: String]", "(Int, Int)", "Data", "URL", "Character", "Substring",
@@ -523,6 +524,8 @@ struct IntegrationTests {
         "[NoteApp?]?",
         "Attachment", "Attachment?", "[Attachment]", "[Attachment]?", "[Attachment?]",
         "[[Attachment]]", "[Attachment?]?",
+        "PictureCode", "PictureCode?", "[PictureCode]", "[PictureCode]?", "[PictureCode?]",
+        "[[PictureCode]]", "[PictureCode?]?",
       ])
     let required = Set(
       try wire.structures.flatMap(\.fields).filter { !$0.type.isOptional }.map {
@@ -585,7 +588,7 @@ struct IntegrationTests {
       note.replacing(")", with: ", due: Date(timeIntervalSince1970: \(seconds)))")
     }
     for line in [
-      "try #expect(samples().count == 26)",
+      "try #expect(samples().count == 30)",
       #"== [API.PutNote.Input(note: \#(note), shelf: "")], "PutNote.Input from \(json)")"#,
       #"== [API.Extra()], "Extra from \(json)")"#,
       "#expect(\(note).due == nil)",
@@ -611,7 +614,7 @@ struct IntegrationTests {
     }
     #expect(!swift.contains("@testable"))
     for line in [
-      "assertEquals(26, samples.size)",
+      "assertEquals(30, samples.size)",
       #"File("../../integration/wire.json")"#,
       #"assertEquals("Extra from $json", Extra, decoded(serializer<Extra>(), json))"#,
       #"assertEquals("ErrorBody from $json", ErrorBody(code = "", message = "", retryAfter = 0.0), decoded(serializer<ErrorBody>(), json))"#,

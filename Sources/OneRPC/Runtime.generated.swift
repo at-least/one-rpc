@@ -2308,6 +2308,14 @@ export interface OneRPCUnknown {
   readonly unknown: string;
 }
 
+declare const oneRPCText: unique symbol;
+
+/**
+ * What a text type of the schema is: a string wherever one is read, as a key, in a template or compared, and neither a
+ * string nor another text type is given for it. The function of the type's own name makes one.
+ */
+export type OneRPCText<N extends string> = string & { readonly [oneRPCText]: N };
+
 /**
  * A text that is not read as a type of the schema, or a value to write that JSON cannot hold or that is of another kind
  * than goes there. The message begins with nameOfTheWhole, what the caller calls the whole text or value, and says where
@@ -2598,6 +2606,11 @@ function whole(text: string): string {
   return text;
 }
 
+/** Of a value that untyped code gives for a string too. */
+function isText<N extends string>(value: string): value is OneRPCText<N> {
+  return typeof value === "string";
+}
+
 const read = {
   text: (json: unknown): string => {
     if (typeof json === "string") {
@@ -2667,6 +2680,17 @@ const read = {
       const text = read.text(json);
       return values.find((value) => value === text) ?? { unknown: text };
     };
+  },
+  /** The text as the text type of this name. */
+  madeText: <N extends string>(name: N, text: string): OneRPCText<N> => {
+    if (isText<N>(text)) {
+      return text;
+    }
+    throw expected("a string", text).withNameOfTheWhole(`the text of a ${name}`);
+  },
+  /** A text type's string, whose function make is. */
+  textAs: <T>(make: (text: string) => T): ((json: unknown) => T) => {
+    return (json) => make(read.text(json));
   },
   /** The one key of cases that fields has; one with none of them or two is refused. */
   oneOf: <T extends string>(fields: OneRPCFields, cases: readonly T[]): T => {

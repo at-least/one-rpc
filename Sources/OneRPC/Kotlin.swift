@@ -16,7 +16,7 @@ private func kotlinType(_ type: Wire) -> String {
   case .double: "Double"
   case .list(let item):
     "List<" + kotlinReader(item.type) + kotlinType(item.type) + (item.isOptional ? "?>" : ">")
-  case .structure(let name), .known(let name), .choice(let name): name
+  case .structure(let name), .text(let name), .known(let name), .choice(let name): name
   }
 }
 
@@ -27,7 +27,7 @@ private func kotlinReader(_ type: Wire) -> String {
   case .int, .int64: "@Serializable(with = OneRPCLongSerializer::class) "
   case .double: "@Serializable(with = OneRPCDoubleSerializer::class) "
   case .bool: "@Serializable(with = OneRPCBooleanSerializer::class) "
-  case .string, .list, .structure, .known, .choice: ""
+  case .string, .text, .list, .structure, .known, .choice: ""
   }
 }
 
@@ -102,6 +102,9 @@ func kotlinText(
   for structure in schema.shared {
     out += declaration(of: structure, visibility: visibility, indent: "") + "\n"
   }
+  for text in schema.texts {
+    out += declaration(of: text, visibility: visibility) + "\n"
+  }
   for known in schema.knownValues {
     out += declaration(of: known, visibility: visibility) + "\n"
   }
@@ -172,6 +175,15 @@ private func declaration(
       "\(indent)    @SerialName(\"\(field.jsonName)\") \(serializer)public val \(name): \(type)\(initial),\n"
   }
   return out + "\(indent))\n"
+}
+
+private func declaration(of text: TextType, visibility: String) -> String {
+  kotlinComment(text.comment, indent: "") + """
+    @JvmInline
+    @Serializable
+    \(visibility) value class \(text.name)(public val rawValue: String)
+
+    """
 }
 
 /// A class, not an enum: a value the schema does not know yet is kept, and a when over it needs an else.

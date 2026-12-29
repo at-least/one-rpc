@@ -23,6 +23,8 @@ struct FieldType: Equatable {
 
 indirect enum Wire: Equatable {
   case string
+  /// A string of the schema's text type.
+  case text(String)
   case bool
   case int
   case int64
@@ -43,7 +45,7 @@ indirect enum Wire: Equatable {
   fileprivate var heldOutsideLists: String? {
     switch self {
     case .structure(let name), .choice(let name): name
-    case .string, .bool, .int, .int64, .double, .known, .list: nil
+    case .string, .text, .bool, .int, .int64, .double, .known, .list: nil
     }
   }
 }
@@ -62,6 +64,12 @@ struct Structure: Equatable {
   let fields: [Field]
 
   var hasTime: Bool { fields.contains { $0.type.value == .time } }
+}
+
+/// The type of a field that is a string on the wire and of a type of its own in each language.
+struct TextType {
+  let name: String
+  let comment: [String]
 }
 
 /// The type of a field that is one of these strings today and may be another tomorrow.
@@ -141,6 +149,7 @@ private func isNameInBothLanguages(_ name: String) -> Bool {
 
 struct Schema {
   let shared: [Structure]
+  let texts: [TextType]
   let knownValues: [KnownValues]
   let choices: [Choice]
   let methods: [Method]
@@ -304,7 +313,8 @@ func schema(_ read: Declarations, schemaFolder: String, released: Released?) thr
   let faults = read.faults + read.extensionFaults + walk.faults
   guard faults.isEmpty, let error = errors.first else { throw Refusal(faults) }
   return Schema(
-    shared: walk.found, knownValues: walk.knownValues, choices: walk.choices, methods: methods,
+    shared: walk.found, texts: walk.texts, knownValues: walk.knownValues, choices: walk.choices,
+    methods: methods,
     errorBody: error.name.own, documents: documents.map(\.name))
 }
 
@@ -470,19 +480,21 @@ private func cannotStandBetweenQuotes(_ text: String) -> Bool {
 enum Named {
   case method
   case structure
+  case text
   case anEnum
 
   var noun: String {
     switch self {
     case .method: "method"
     case .structure: "schema struct"
+    case .text: "text type"
     case .anEnum: "enum"
     }
   }
 
   var words: String {
     switch self {
-    case .method, .structure: "a \(noun)"
+    case .method, .structure, .text: "a \(noun)"
     case .anEnum: "an \(noun)"
     }
   }
@@ -503,6 +515,7 @@ extension StructDeclaration {
   fileprivate var named: Named {
     switch kind {
     case .structure: .structure
+    case .text: .text
     case .knownValues, .choice: .anEnum
     }
   }
@@ -561,6 +574,7 @@ private struct Walk {
   private var namesTaken: Set<String>
   var seen: Set<StructName> = []
   var found: [Structure] = []
+  var texts: [TextType] = []
   var knownValues: [KnownValues] = []
   var choices: [Choice] = []
   var faults: [Fault] = []
@@ -749,6 +763,9 @@ private struct Walk {
       declaration.name.own, of: declaration.named, at: declaration.place)
     switch declaration.kind {
     case .structure: break
+    case .text:
+      texts.append(TextType(name: declaration.name.own, comment: declaration.comment))
+      return
     case .knownValues(let cases):
       knownValues.append(
         KnownValues(
@@ -791,7 +808,7 @@ private struct Walk {
       switch declaration.name {
       case .part: "take it out, a method's own Input and Output inherit nothing"
       case .shared:
-        "write : Error alone on the error body, : Document alone on a document and nothing on another struct"
+        "write : Error alone on the error body, : Document alone on a document, : String alone on a text type, \(textTypeWritten(for: declaration.name.own)), and nothing on another struct"
       }
     refuse(
       "\(declaration.name) is written : \(declaration.inheritance.written.joined(separator: ", ")); \(fix), as the generated type is Codable, Hashable and Sendable already",
@@ -915,7 +932,7 @@ private struct Walk {
     let name = declaration.name.own
     if cases.isEmpty, read.lacks(.member(of: name)) {
       refuse(
-        "\(name) has no case; give it one for each value known today, case name or case name = \"wire_value\", or write its fields as String and take it out",
+        "\(name) has no case; give it one for each value known today, case name or case name = \"wire_value\", or write it \(textTypeWritten(for: name)), a text type, where its values are not known",
         at: declaration.place)
     }
     var values: [KnownValue] = []
@@ -1037,7 +1054,8 @@ private struct Walk {
     if let found = declared[.shared(type)] {
       guard found.named == .structure else {
         throw Wrong(
-          text: "holds \(type), which is an enum; hold it in a field of a schema struct, \(example)"
+          text:
+            "holds \(type), which is \(found.named.words); hold it in a field of a schema struct, \(example)"
         )
       }
       return found.name.own
@@ -1255,6 +1273,7 @@ private struct Walk {
         // the declaration's spelling: two of one name are equal here, and are two names to a compiler
         switch held.kind {
         case .structure: return .structure(held.name.own)
+        case .text: return .text(held.name.own)
         case .knownValues: return .known(held.name.own)
         case .choice: return .choice(held.name.own)
         }
@@ -1265,12 +1284,12 @@ private struct Walk {
         faults.append(fault(methodsOwn))
       } else if read.lacks(.structure(name)) {
         let toWrite = varToWrite(field.property, in: field.declaration)
-        let another = toHoldInstead(of: name, among: [.structure, .anEnum]) {
+        let another = toHoldInstead(of: name, among: [.structure, .text, .anEnum]) {
           "\(toWrite): \(field.typeText(with: $0, inPlaceOf: name))"
         }
         faults.append(
           fault(
-            ", and no schema struct or enum \(name) is declared; \(another.map { "\($0), or write another type; " } ?? "")\(typeRule)"
+            ", and no schema struct, text type or enum \(name) is declared; \(another.map { "\($0), or write another type; " } ?? "")\(typeRule)"
           ))
       }
       return nil
@@ -1304,5 +1323,5 @@ private struct Walk {
     ", a method or a method's own Input or Output, which no field holds; declare what two methods hold as a schema struct at the top level"
 
   private let typeRule =
-    "a field's type is String, Bool, Int, Int64, Double, Date, T?, [T], a schema struct, an enum of known values, enum Name: String { case a, b }, or an enum of structs, \(choiceWritten(for: "Name"))"
+    "a field's type is String, Bool, Int, Int64, Double, Date, T?, [T], a schema struct, a text type, \(textTypeWritten(for: "Name")), an enum of known values, enum Name: String { case a, b }, or an enum of structs, \(choiceWritten(for: "Name"))"
 }

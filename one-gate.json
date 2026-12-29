@@ -180,6 +180,41 @@
           "fix": "a handler with no function for a method, or a failure with no body(of:), compiled, or the build failed of something else: mend what the writer writes, or the target"
         },
         {
+          "step": "swapped-texts",
+          "why": "neither a String nor another text type is taken where a text type goes, and a text type where a String goes neither",
+          "run": ["swift", "build", "--package-path", "integration/refused", "--target", "SwappedTexts"],
+          "must-fail": true,
+          "prints": [
+            "SwappedTexts.swift:5:38: ",
+            "SwappedTexts.swift:6:38: ",
+            "cannot convert value of type 'String' to expected argument type 'API.PictureCode'",
+            "SwappedTexts.swift:7:38: ",
+            "cannot convert value of type 'API.StoryCode' to expected argument type 'API.PictureCode'",
+            "SwappedTexts.swift:8:22: ",
+            "cannot convert value of type 'API.PictureCode' to specified type 'String'",
+            "SwappedTexts.swift:9:7: ",
+            "SwappedTexts.swift:9:18: "
+          ],
+          "only-on": "linux",
+          "reads": ["integration/refused", "integration/swift"],
+          "fix": "a text given for another compiled, or the build failed of something else: mend what the writer writes, or the target"
+        },
+        {
+          "step": "swapped-texts-kotlin",
+          "why": "neither a String nor another text type is taken where a text type goes, and a text type where a String goes neither",
+          "run": ["one-gate", "gradle", "integration/kotlin", "compileSwappedTextsKotlin"],
+          "must-fail": true,
+          "prints": [
+            "SwappedTexts.kt:9:49 Argument type mismatch: actual type is 'String', but 'PictureCode' was expected.",
+            "SwappedTexts.kt:10:49 Argument type mismatch: actual type is 'StoryCode', but 'PictureCode' was expected.",
+            "SwappedTexts.kt:11:22 Initializer type mismatch: expected 'String', actual 'PictureCode'.",
+            "SwappedTexts.kt:12:47 Operator '==' cannot be applied to 'PictureCode' and 'StoryCode'."
+          ],
+          "only-on": "linux",
+          "reads": ["integration/kotlin"],
+          "fix": "a text given for another compiled, or the build failed of something else: mend what the writer writes, or the source set"
+        },
+        {
           "step": "removed-names",
           "why": "a call of a name that was taken out of OneRPCWire is told what to write in its place",
           "run": ["swift", "build", "--package-path", "integration/refused", "--target", "RemovedNames"],

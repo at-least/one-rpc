@@ -47,6 +47,14 @@ export interface OneRPCUnknown {
   readonly unknown: string;
 }
 
+declare const oneRPCText: unique symbol;
+
+/**
+ * What a text type of the schema is: a string wherever one is read, as a key, in a template or compared, and neither a
+ * string nor another text type is given for it. The function of the type's own name makes one.
+ */
+export type OneRPCText<N extends string> = string & { readonly [oneRPCText]: N };
+
 /**
  * A text that is not read as a type of the schema, or a value to write that JSON cannot hold or that is of another kind
  * than goes there. The message begins with nameOfTheWhole, what the caller calls the whole text or value, and says where
@@ -337,6 +345,11 @@ function whole(text: string): string {
   return text;
 }
 
+/** Of a value that untyped code gives for a string too. */
+function isText<N extends string>(value: string): value is OneRPCText<N> {
+  return typeof value === "string";
+}
+
 const read = {
   text: (json: unknown): string => {
     if (typeof json === "string") {
@@ -406,6 +419,17 @@ const read = {
       const text = read.text(json);
       return values.find((value) => value === text) ?? { unknown: text };
     };
+  },
+  /** The text as the text type of this name. */
+  madeText: <N extends string>(name: N, text: string): OneRPCText<N> => {
+    if (isText<N>(text)) {
+      return text;
+    }
+    throw expected("a string", text).withNameOfTheWhole(`the text of a ${name}`);
+  },
+  /** A text type's string, whose function make is. */
+  textAs: <T>(make: (text: string) => T): ((json: unknown) => T) => {
+    return (json) => make(read.text(json));
   },
   /** The one key of cases that fields has; one with none of them or two is refused. */
   oneOf: <T extends string>(fields: OneRPCFields, cases: readonly T[]): T => {
@@ -581,6 +605,22 @@ export interface Catalog {
   readonly albums: readonly Album[];
 }
 
+/** What a picture is stored under. */
+export type PictureCode = OneRPCText<"PictureCode">;
+
+/** Makes a PictureCode of a text. A string becomes a PictureCode in no other way. */
+export function PictureCode(text: string): PictureCode {
+  return read.madeText("PictureCode", text);
+}
+
+/** What a story is opened by. */
+export type StoryCode = OneRPCText<"StoryCode">;
+
+/** Makes a StoryCode of a text. A string becomes a StoryCode in no other way. */
+export function StoryCode(text: string): StoryCode {
+  return read.madeText("StoryCode", text);
+}
+
 /** Who signs the caller in. */
 export type Provider =
   | "google"
@@ -621,6 +661,17 @@ export namespace PutNote {
 export namespace ListNotes {
   export interface Output {
     readonly notes: readonly Note[];
+  }
+}
+
+export namespace AddPicture {
+  export interface Input {
+    readonly picture: PictureCode;
+    readonly story?: StoryCode | undefined;
+  }
+
+  export interface Output {
+    readonly pictures: readonly PictureCode[];
   }
 }
 
@@ -772,6 +823,34 @@ function ListNotes$Output$write(value: ListNotes.Output): string {
   return write.fields([write.field("notes", value.notes, write.list(Note$write))]);
 }
 
+function AddPicture$Input$read(json: unknown): AddPicture.Input {
+  const fields = read.fields(json);
+  return {
+    picture: read.field(fields, "picture", read.textAs(PictureCode)),
+    story: read.optionalField(fields, "story", read.textAs(StoryCode)),
+  };
+}
+
+function AddPicture$Input$write(value: AddPicture.Input): string {
+  write.object(value);
+  return write.fields([
+    write.field("picture", value.picture, write.text),
+    write.optionalField("story", value.story, write.text),
+  ]);
+}
+
+function AddPicture$Output$read(json: unknown): AddPicture.Output {
+  const fields = read.fields(json);
+  return {
+    pictures: read.field(fields, "pictures", read.list(read.textAs(PictureCode))),
+  };
+}
+
+function AddPicture$Output$write(value: AddPicture.Output): string {
+  write.object(value);
+  return write.fields([write.field("pictures", value.pictures, write.list(write.text))]);
+}
+
 function SignIn$Input$read(json: unknown): SignIn.Input {
   const fields = read.fields(json);
   return {
@@ -826,6 +905,10 @@ export const OneRPCJson = {
   ListNotes: {
     Output: oneRPCType<ListNotes.Output>(ListNotes$Output$read, ListNotes$Output$write),
   },
+  AddPicture: {
+    Input: oneRPCType<AddPicture.Input>(AddPicture$Input$read, AddPicture$Input$write),
+    Output: oneRPCType<AddPicture.Output>(AddPicture$Output$read, AddPicture$Output$write),
+  },
   SignIn: {
     Input: oneRPCType<SignIn.Input>(SignIn$Input$read, SignIn$Input$write),
   },
@@ -869,5 +952,9 @@ export class OneRPCSignedInClient {
   /** Keeps the note in place of the one of the same id. */
   async putNote(input: PutNote.Input): Promise<PutNote.Output> {
     return client.post(this.#send, "PutNote", input, PutNote$Input$write, PutNote$Output$read);
+  }
+
+  async addPicture(input: AddPicture.Input): Promise<AddPicture.Output> {
+    return client.post(this.#send, "AddPicture", input, AddPicture$Input$write, AddPicture$Output$read);
   }
 }

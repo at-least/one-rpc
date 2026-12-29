@@ -79,6 +79,8 @@ struct StructDeclaration {
     case knownValues([EnumCase])
     /// Each case holds a schema struct.
     case choice([EnumCase])
+    /// A text type, which holds nothing.
+    case text
   }
 
   func codingKey(of property: Property) -> EnumCase? {
@@ -118,6 +120,10 @@ private func knownValuesWritten(for name: String) -> String {
 
 func choiceWritten(for name: String) -> String {
   "enum \(name) { case a(Struct), b(Other) }"
+}
+
+func textTypeWritten(for name: String) -> String {
+  "struct \(name): String {}"
 }
 
 struct MethodDeclaration {
@@ -525,7 +531,7 @@ private struct Reader {
   }
 
   private let topRule =
-    "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, enums of known values, \(knownValuesWritten(for: "Name")), enums of structs, \(choiceWritten(for: "Name")), and methods, \(Marker.written(for: "Name"))"
+    "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, text types, \(textTypeWritten(for: "Name")), enums of known values, \(knownValuesWritten(for: "Name")), enums of structs, \(choiceWritten(for: "Name")), and methods, \(Marker.written(for: "Name"))"
 
   mutating func read(topLevel item: CodeBlockItemSyntax.Item) {
     guard case .decl(let declaration) = item else {
@@ -553,8 +559,16 @@ private struct Reader {
           place(of: node)
         ))
     } else if let node = declaration.as(TypeAliasDeclSyntax.self) {
+      let name = node.name.text
+      let isOfString = WrittenType(node.initializer.value) == .string
       refuse(
-        whole: node.name.text, could: [], unread("the typealias \(node.name.text)"),
+        whole: name, could: [],
+        unread(
+          "the typealias \(name)",
+          write: isOfString
+            ? "write it as a text type, \(textTypeWritten(for: name)), or take it out"
+            : "take it out"
+        ),
         at: place(of: node))
     } else if let node = declaration.as(FunctionDeclSyntax.self) {
       fault(unread("the function \(node.name.text)"), at: node)
@@ -602,6 +616,11 @@ private struct Reader {
         whole: name, could: [.holdFields],
         "\(name) is \(kind) written : \(after); a document is a struct, struct \(name): Document { var field: Type }",
         at: place)
+    } else if inherited.contains("String") {
+      refuse(
+        whole: name, could: [],
+        "\(name) is \(kind) written : \(after); a text type is a struct, \(textTypeWritten(for: name))",
+        at: place)
     } else {
       refuse(
         whole: name, could: [.holdFields],
@@ -612,11 +631,33 @@ private struct Reader {
 
   private mutating func read(topLevel node: StructDeclSyntax) {
     let name = node.name.text
-    if hasMarker(inherited(node.inheritanceClause)) {
-      refuse("a struct", named: name, inherited(node.inheritanceClause), at: node.structKeyword)
+    let inherited = inherited(node.inheritanceClause)
+    if hasMarker(inherited) {
+      refuse("a struct", named: name, inherited, at: node.structKeyword)
+    } else if inherited == ["String"] {
+      found.structs.append(textDeclared(node))
     } else {
       found.structs.append(structDeclared(node, named: .shared(name)))
     }
+  }
+
+  private mutating func textDeclared(_ node: StructDeclSyntax) -> StructDeclaration {
+    let name = node.name.text
+    let written = textTypeWritten(for: name)
+    let place = place(of: node.structKeyword)
+    refuseBeside(
+      name, attributes: node.attributes, modifiers: node.modifiers,
+      generics: node.genericParameterClause, requirements: node.genericWhereClause,
+      what: "a text type", written: written, at: place)
+    let members = node.memberBlock.members.map(\.decl)
+    found.readNothingUnderIf(of: members, in: name)
+    for member in members where !refuseNested(member, inside: .shared(name)) {
+      fault(
+        "\(name) has \(description(of: member)); a text type is one string on the wire and holds nothing, \(written), and a schema struct, whose fields are an object's, is written with no : String, struct \(name) { var field: Type }; take one of the two out",
+        at: member)
+    }
+    return StructDeclaration(
+      name: .shared(name), place: place, comment: comment(on: node), kind: .text)
   }
 
   /// A declaration is read by its name, what it inherits and what it holds. No generated file would have what else is
@@ -691,10 +732,16 @@ private struct Reader {
     let isChoice = node.map { firstHolding($0) != nil } == true
     let isEnum = node != nil && !hasMarker(inherited)
     // one of another type is told what it is to be, and what changes with that, once it stands there
+    let isText = node == nil && inherited == ["String"]
     let toWrite =
-      isEnum && inherited.allSatisfy { $0 == "String" }
-      ? ", \(isChoice ? choiceWritten(for: name) : knownValuesWritten(for: name))" : ""
-    var could: Set<Unread.Could> = isEnum && !isChoice ? [] : [.holdFields]
+      if isText {
+        ", \(textTypeWritten(for: name))"
+      } else if isEnum && inherited.allSatisfy({ $0 == "String" }) {
+        ", \(isChoice ? choiceWritten(for: name) : knownValuesWritten(for: name))"
+      } else {
+        ""
+      }
+    var could: Set<Unread.Could> = isText || isEnum && !isChoice ? [] : [.holdFields]
     if hasMarker(inherited) {
       could.insert(.beMethod)
     }

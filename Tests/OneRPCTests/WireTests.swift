@@ -112,8 +112,8 @@ struct WireTests {
     #expect(hasTime, "no struct of the integration schema has a time")
     #expect(hasEmptyStruct, "no struct of the integration schema has no fields")
     let schemaNames = Set(
-      found.shared.map(\.name.own) + found.knownValues.map(\.name) + found.choices.map(\.name)
-        + found.methods.map(\.name))
+      found.shared.map(\.name.own) + found.texts.map(\.name) + found.knownValues.map(\.name)
+        + found.choices.map(\.name) + found.methods.map(\.name))
     let (swiftNames, unread) = swiftNames(in: swift)
     #expect(
       unread == [],

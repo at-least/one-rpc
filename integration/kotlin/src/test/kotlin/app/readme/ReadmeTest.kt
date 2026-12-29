@@ -50,6 +50,17 @@ class ReadmeTest {
         assertEquals(listOf("Google", "Apple", "LINE Login", "a later server's"), shown)
     }
 
+    private fun pictureFile(stored: String): String {
+        val picture = PictureCode(stored)
+        val file = "pictures/${picture.rawValue}.jpg"
+        return file
+    }
+
+    @Test
+    fun aTextTypesTextGoesIntoAPathByItsRawValue() {
+        assertEquals("pictures/p1.jpg", pictureFile("p1"))
+    }
+
     private fun showGoogle(login: GoogleLogin) {
         shown += login.idToken
     }

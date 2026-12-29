@@ -930,6 +930,16 @@ public data class Catalog(
     @SerialName("albums") public val albums: List<Album>,
 )
 
+/** What a picture is stored under. */
+@JvmInline
+@Serializable
+public value class PictureCode(public val rawValue: String)
+
+/** What a story is opened by. */
+@JvmInline
+@Serializable
+public value class StoryCode(public val rawValue: String)
+
 /** Who signs the caller in. */
 @JvmInline
 @Serializable
@@ -1028,6 +1038,19 @@ public object ListNotes {
     )
 }
 
+public object AddPicture {
+    @Serializable
+    public data class Input(
+        @SerialName("picture") public val picture: PictureCode,
+        @SerialName("story") public val story: StoryCode? = null,
+    )
+
+    @Serializable
+    public data class Output(
+        @SerialName("pictures") public val pictures: List<PictureCode>,
+    )
+}
+
 public object SignIn {
     @Serializable
     public data class Input(
@@ -1052,6 +1075,13 @@ public suspend fun OneRPCSignedInTransport.putNote(input: PutNote.Input): PutNot
 
 public suspend fun OneRPCSignedOutTransport.listNotes(): ListNotes.Output =
     answer(send(OneRPCRequest(OneRPCVerb.GET, "ListNotes", null)), "ListNotes", serializer<ListNotes.Output>())
+
+public suspend fun OneRPCSignedInTransport.addPicture(input: AddPicture.Input): AddPicture.Output =
+    answer(
+        send(OneRPCRequest(OneRPCVerb.POST, "AddPicture", body(input, "AddPicture", serializer<AddPicture.Input>()))),
+        "AddPicture",
+        serializer<AddPicture.Output>(),
+    )
 
 public suspend fun OneRPCSignedOutTransport.signIn(input: SignIn.Input) {
     answer(

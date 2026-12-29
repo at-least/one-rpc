@@ -15,7 +15,9 @@ import {
   OneRPCUnreadableAnswer,
   OneRPCUnwritableInput,
   OneRPCWireError,
+  PictureCode,
   type POST,
+  StoryCode,
 } from "../src/API.generated.ts";
 
 const note: Note = {
@@ -645,4 +647,40 @@ test("aRequestPrintsNothingOfItsBody", () => {
   const request = new OneRPCRequest("POST", "SignIn", '{"token":"912345678"}');
   const texts = [inspect(request, { depth: null, showHidden: true }), JSON.stringify(request)];
   assert.ok(!texts.join("\n").includes("912345678"), texts.join("\n"));
+});
+
+test("aTextTypeIsSentAndReadAsItsPlainTextAndIsAStringWhereOneIsRead", async () => {
+  const sent: OneRPCRequest[] = [];
+  const answer =
+    '{"frame":{"picture":"p1","story":"s1","row":["p2"],"gaps":["s2",null],"subject":{"story":{"code":"s3"}}}}';
+  const client = new OneRPCSignedOutClient(answering(200, answer, sent));
+  const { frame } = await client.showPicture({ picture: PictureCode('p"1') });
+  assert.deepEqual(
+    sent.map((request) => request.body),
+    [String.raw`{"picture":"p\"1"}`],
+  );
+  assert.deepEqual(frame, {
+    picture: PictureCode("p1"),
+    story: StoryCode("s1"),
+    row: [PictureCode("p2")],
+    gaps: [StoryCode("s2"), undefined],
+    subject: { kind: "story", value: { code: StoryCode("s3") } },
+  });
+  const byCode: Record<string, number> = { p1: 1 };
+  assert.equal(byCode[frame.picture], 1);
+  assert.equal(new Map([[frame.picture, 1]]).get(PictureCode("p1")), 1);
+  assert.equal(`pictures/${frame.picture}.jpg`, "pictures/p1.jpg");
+  assert.equal(frame.picture === "p1", true);
+});
+
+test("aTextTypesFunctionThrowsWhereItIsGivenNoString", () => {
+  for (const [given, found] of [
+    [5, "a number"],
+    [undefined, "no value"],
+  ] as const) {
+    assert.throws(
+      () => Reflect.apply(PictureCode, undefined, [given]),
+      new OneRPCWireError("", `expected a string, found ${found}`, "the text of a PictureCode"),
+    );
+  }
 });

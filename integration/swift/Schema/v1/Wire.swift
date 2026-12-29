@@ -179,6 +179,17 @@ enum CountShelves: SignedOut {
   }
 }
 
+/// Shows a picture by its code.
+enum ShowPicture: SignedOut {
+  struct Input {
+    var picture: PictureCode
+  }
+
+  struct Output {
+    var frame: Frame
+  }
+}
+
 // Its function is named by a word Swift and Kotlin reserve; of its fields, Swift alone reserves the first's name,
 // Kotlin alone the second's, and both the third's.
 enum Is: SignedOut {
@@ -266,6 +277,30 @@ struct Board: Document {
   var all: [Attachment]
   var last: Attachment?
   var slots: [Attachment?]
+}
+
+/// What a picture is asked for by.
+struct PictureCode: String {}
+
+struct StoryCode: String {}
+
+/// Holds a text type in each way a field can, and in a case's struct.
+struct Frame {
+  var picture: PictureCode
+  /// None where no story is told of it.
+  var story: StoryCode?
+  var row: [PictureCode]
+  var gaps: [StoryCode?]
+  var subject: Subject
+}
+
+enum Subject {
+  case story(Told)
+  case nothing(Extra)
+}
+
+struct Told {
+  var code: StoryCode
 }
 
 struct Album {

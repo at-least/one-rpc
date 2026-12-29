@@ -22,7 +22,10 @@ private let filesOfBlocks = [
       "Tests/AcceptanceTests/ReadmeVersions.swift",
     ]
   ), (language: "kotlin", files: [readmeKotlinFile]),
-  (language: "ts", files: [readmeTypeScriptFile]),
+  (
+    language: "ts",
+    files: [readmeTypeScriptFile, "integration/typescript/src/readme/pictures.ts"]
+  ),
 ]
 private let kotlinClientTests = "integration/kotlin/src/test/kotlin/app/api/ApiClientTest.kt"
 

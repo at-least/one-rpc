@@ -6,10 +6,13 @@ private let releasedFileName = "API.released.txt"
 private struct WireLine {
   let name: String
   let type: String
+  /// The text type that the schema writes where the line's type has String. No record holds it.
+  let textType: String?
 
-  init(_ name: String, _ type: String) {
+  init(_ name: String, _ type: String, textType: String? = nil) {
     self.name = name
     self.type = type
+    self.textType = textType
   }
 
   /// A type holds no ": " and a JSON name may. By bytes, as a letter such as U+0D4E at a name's end is one Character
@@ -22,6 +25,7 @@ private struct WireLine {
     else { return nil }
     name = String(decoding: bytes[..<colon], as: UTF8.self)
     type = String(decoding: bytes[(colon + 2)...], as: UTF8.self)
+    textType = nil
   }
 
   var text: String { "\(name): \(type)" }
@@ -91,7 +95,10 @@ private func wireLines(of schema: Schema) -> [WireLine] {
   }
   for structure in schema.structures {
     for field in structure.fields {
-      lines.append(WireLine("\(structure.name).\(field.jsonName)", wireText(field.type)))
+      lines.append(
+        WireLine(
+          "\(structure.name).\(field.jsonName)", wireText(field.type),
+          textType: textType(in: field.type)))
     }
   }
   return lines
@@ -108,13 +115,29 @@ private func wireText(_ type: FieldType) -> String {
 
 private func wireText(_ type: Wire) -> String {
   switch type {
-  case .string: "String"
+  // as a String is: the two are one text on the wire, so a field may turn from either to the other
+  case .string, .text: "String"
   case .bool: "Bool"
   case .int: "Int"
   case .int64: "Int64"
   case .double: "Double"
   case .structure(let name), .known(let name), .choice(let name): name
   case .list(let item): "[\(wireText(item.type))\(item.isOptional ? "?" : "")]"
+  }
+}
+
+private func textType(in type: FieldType) -> String? {
+  switch type.value {
+  case .time: nil
+  case .wire(let wire): textType(in: wire)
+  }
+}
+
+private func textType(in type: Wire) -> String? {
+  switch type {
+  case .text(let name): name
+  case .list(let item): textType(in: item.type)
+  case .string, .bool, .int, .int64, .double, .structure, .known, .choice: nil
   }
 }
 
@@ -202,20 +225,26 @@ struct Released {
   /// never meets a case added to an enum it only sends.
   func refuseChanges(of schema: Schema, read: Declarations) throws(Refusal) {
     let present = wireLines(of: schema).sorted { $0.name < $1.name }
-    let types = Dictionary(present.map { ($0.key, $0.type) }) { first, _ in first }
+    let presentLines = Dictionary(present.map { ($0.key, $0) }) { first, _ in first }
     let releasedKeys = Set(lines.map(\.key))
     let releasedOwners = Set(lines.map(\.owner))
     let presentOwners = Set(present.map(\.owner))
     let sent = Set(lines.filter { $0.isOwn && $0.type == enumOfStructs }.map(\.name))
       .subtracting(readByApps)
+    // of no line of its own, as its name is on no wire
+    let texts = Set(schema.texts.map(\.name))
     var changes: [(line: WireLine, what: String)] = []
     for line in lines {
-      if let type = types[line.key] {
+      if let now = presentLines[line.key] {
+        let type = now.type
         if type != line.type, !(line.isOwn && line.type == plainStruct && type == "Document") {
-          changes.append((line, "is \(type) and is released as \(line.type); put it back"))
+          // the schema's own word for it, as String stands nowhere in the field's line there
+          let ofText = now.textType.map { " on the wire, by the text type \($0)," } ?? ""
+          changes.append((line, "is \(type)\(ofText) and is released as \(line.type); put it back"))
         }
       } else if line.isOwn || presentOwners.contains(line.owner) {
-        changes.append((line, "is gone and is released as \(line.type); put it back"))
+        let now = texts.contains(line.name) ? textTypeWritten(for: line.name) : "gone"
+        changes.append((line, "is \(now) and is released as \(line.type); put it back"))
       }
     }
     for line in present

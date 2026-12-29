@@ -37,9 +37,11 @@ README.md is the manual of a project that uses OneRPC. This file is for work on 
 - `integration/reduced`: two APIs that lack a kind of method, the versions `v1` and `v2` of its `Schema/`. Its
   `TwoVersions`, written by hand, answers both side by side, as a server of two versions does.
 - `integration/refused`: what a compiler has to refuse of the files in `integration/swift`, a target for each kind of
-  mistake, `RemovedNames` for the names that were taken out of them. The Kotlin file has no such name now: one that is
-  taken out of it gets a source set of `integration/kotlin` that calls it, and a step that holds what the compiler says,
-  as `removedNames` and `removed-names-kotlin` were at 0.28.0.
+  mistake, `RemovedNames` for the names that were taken out of them. What Kotlin's compiler has to refuse is a source set
+  of `integration/kotlin` for each kind, `swappedTexts`, with a step that holds what the compiler says. The Kotlin file
+  has no name that was taken out of it now: one that is gets such a source set, which calls it, as `removedNames` and the
+  step `removed-names-kotlin` were at 0.28.0. What TypeScript's has to refuse stands in
+  `integration/typescript/test/Misuse.refused.ts`.
 - `integration/kotlin/src/minified`: a program that uses the Kotlin file as an app does, for `MinifiedTest`, which runs it
   as it was compiled and as R8 minified it. R8 is given the program's entry and each rule of README.md that stands
   between backquotes and begins with `-keep`, and nothing else, so a rule that an app has to write is written there.

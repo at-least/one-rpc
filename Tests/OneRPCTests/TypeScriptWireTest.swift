@@ -38,6 +38,7 @@ extension WireFixture {
         case .time: "new Date(0)"
         case .wire(.structure(let name)):
           try typeScriptBuilt(self.structure(named: .shared(name)))
+        case .wire(.text(let name)): "\(name)(\"\")"
         case .wire(.known): "{ unknown: \"\" }"
         case .wire(.choice(let name)):
           try choice(named: name).cases.first.map {
@@ -65,8 +66,8 @@ extension WireFixture {
       import assert from "node:assert/strict";
       import { test } from "node:test";
 
-      import { OneRPCJson, OneRPCWireError, NoteApp, Word } from "../src/API.generated.ts";
-      import type { Album, OneRPCType, Attachment } from "../src/API.generated.ts";
+      import { OneRPCJson, OneRPCWireError, NoteApp, PictureCode, StoryCode, Word } from "../src/API.generated.ts";
+      import type { Album, Frame, OneRPCType, Attachment } from "../src/API.generated.ts";
 
       /** Each text is read as value. */
       function reads<T>(type: OneRPCType<T>, texts: readonly string[], value: T): void {
@@ -317,6 +318,38 @@ extension WireFixture {
           reserved: undefined,
         });
         assert.throws(() => OneRPCJson.Inherited.read("{\"held\":{\"valueOf\":{}}}", "the text"), { message: "the text: toString: missing" });
+      });
+
+      // A text type is the plain text on the wire, and a string where one is read.
+      test("aTextTypeIsItsPlainText", () => {
+        const json = "{\"picture\":\"p 筆記\",\"story\":\"\",\"row\":[\"p1\",\"p2\"],\"gaps\":[\"s1\",null],\"subject\":{\"story\":{\"code\":\"s2\"}}}";
+        const frame: Frame = {
+          picture: PictureCode("p 筆記"),
+          story: StoryCode(""),
+          row: [PictureCode("p1"), PictureCode("p2")],
+          gaps: [StoryCode("s1"), undefined],
+          subject: { kind: "story", value: { code: StoryCode("s2") } },
+        };
+        assert.deepEqual(OneRPCJson.Frame.read(json, "the text"), frame);
+        assert.equal(OneRPCJson.Frame.write(frame, "the value"), json);
+        const names: Readonly<Record<string, number>> = { "p 筆記": 1 };
+        const byCode: Record<PictureCode, number> = { [frame.picture]: 2 };
+        assert.equal(names[frame.picture], 1);
+        assert.equal(byCode[frame.picture], 2);
+        assert.equal(`/pictures/${frame.picture}`, "/pictures/p 筆記");
+        assert.ok(frame.picture === "p 筆記");
+        assert.equal(frame.picture.length, 4);
+        for (const [wrong, found] of [["5", "a number"], ["null", "null"], ["{}", "an object"]] as const) {
+          assert.throws(() => OneRPCJson.Frame.read(json.replace("\"p 筆記\"", wrong), "the text"), {
+            message: `the text: picture: expected a string, found ${found}`,
+          });
+        }
+        for (const [untyped, found] of [[5, "a number"], [undefined, "no value"], [null, "null"]] as const) {
+          assert.throws(() => Reflect.apply(PictureCode, undefined, [untyped]), {
+            name: "OneRPCWireError",
+            message: `the text of a PictureCode: expected a string, found ${found}`,
+          });
+        }
       });
 
       // A value this build does not know is kept and written back as it came.

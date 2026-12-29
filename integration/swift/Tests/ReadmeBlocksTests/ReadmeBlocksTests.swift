@@ -59,6 +59,11 @@ struct ReadmeBlocksTests {
     #expect(screen.shown == ["Google", "Apple", "x"])
   }
 
+  @Test func aTextTypesTextGoesIntoAPathByItsRawValue() {
+    #expect(pictureFile(stored: "p1") == "pictures/p1.jpg")
+    #expect("\(API.PictureCode(rawValue: "p1"))" == #"PictureCode(rawValue: "p1")"#)
+  }
+
   @Test func aCallThatReachesNoServerThrowsWhatItsSendThrew() async throws {
     let server = try #require(URL(string: "nowhere://server"))
     let listed = await #expect(throws: OneRPCCallError<any Error>.self) {

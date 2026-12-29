@@ -45,6 +45,8 @@ class ApiWireTest {
         assertEquals("Clipping", sample("Clipping"), roundTripped(serializer<Clipping>(), sample("Clipping")))
         assertEquals("Extra", sample("Extra"), roundTripped(serializer<Extra>(), sample("Extra")))
         assertEquals("Shelf", sample("Shelf"), roundTripped(serializer<Shelf>(), sample("Shelf")))
+        assertEquals("Told", sample("Told"), roundTripped(serializer<Told>(), sample("Told")))
+        assertEquals("Frame", sample("Frame"), roundTripped(serializer<Frame>(), sample("Frame")))
         assertEquals("GET", sample("GET"), roundTripped(serializer<GET>(), sample("GET")))
         assertEquals("ErrorBody", sample("ErrorBody"), roundTripped(serializer<ErrorBody>(), sample("ErrorBody")))
         assertEquals("Album", sample("Album"), roundTripped(serializer<Album>(), sample("Album")))
@@ -58,12 +60,14 @@ class ApiWireTest {
         assertEquals("PutDraft.Output", sample("PutDraft.Output"), roundTripped(serializer<PutDraft.Output>(), sample("PutDraft.Output")))
         assertEquals("ListShelves.Output", sample("ListShelves.Output"), roundTripped(serializer<ListShelves.Output>(), sample("ListShelves.Output")))
         assertEquals("CountShelves.Output", sample("CountShelves.Output"), roundTripped(serializer<CountShelves.Output>(), sample("CountShelves.Output")))
+        assertEquals("ShowPicture.Input", sample("ShowPicture.Input"), roundTripped(serializer<ShowPicture.Input>(), sample("ShowPicture.Input")))
+        assertEquals("ShowPicture.Output", sample("ShowPicture.Output"), roundTripped(serializer<ShowPicture.Output>(), sample("ShowPicture.Output")))
         assertEquals("Is.Input", sample("Is.Input"), roundTripped(serializer<Is.Input>(), sample("Is.Input")))
         assertEquals("DropNote.Input", sample("DropNote.Input"), roundTripped(serializer<DropNote.Input>(), sample("DropNote.Input")))
         assertEquals("WhoAmI.Output", sample("WhoAmI.Output"), roundTripped(serializer<WhoAmI.Output>(), sample("WhoAmI.Output")))
         assertEquals("POST.Input", sample("POST.Input"), roundTripped(serializer<POST.Input>(), sample("POST.Input")))
         assertEquals("POST.Output", sample("POST.Output"), roundTripped(serializer<POST.Output>(), sample("POST.Output")))
-        assertEquals(26, samples.size)
+        assertEquals(30, samples.size)
     }
 
     /** An optional key that is missing or null is null, and a key this build does not know is skipped. */
@@ -92,6 +96,12 @@ class ApiWireTest {
         }
         each("{\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"top\":null,\"weight\":0,\"rating\":null,\"heights\":[],\"rows\":[],\"slots\":[],\"labels\":null,\"opened\":null,\"aliases\":null,\"attachment\":null}", "{\"zz_key_this_build_does_not_know\":1,\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":[]}") { json ->
             assertEquals("Shelf from $json", Shelf(name = "", notes = emptyList(), weight = 0.0, heights = emptyList(), rows = emptyList(), slots = emptyList()), decoded(serializer<Shelf>(), json))
+        }
+        each("{\"code\":\"\"}", "{\"code\":\"\"}", "{\"zz_key_this_build_does_not_know\":1,\"code\":\"\"}") { json ->
+            assertEquals("Told from $json", Told(code = StoryCode("")), decoded(serializer<Told>(), json))
+        }
+        each("{\"picture\":\"\",\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":\"\",\"story\":null,\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"zz_key_this_build_does_not_know\":1,\"picture\":\"\",\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}") { json ->
+            assertEquals("Frame from $json", Frame(picture = PictureCode(""), row = emptyList(), gaps = emptyList(), subject = Subject.story(Told(code = StoryCode("")))), decoded(serializer<Frame>(), json))
         }
         each("{\"path\":\"\"}", "{\"path\":\"\"}", "{\"zz_key_this_build_does_not_know\":1,\"path\":\"\"}") { json ->
             assertEquals("GET from $json", GET(path = ""), decoded(serializer<GET>(), json))
@@ -131,6 +141,12 @@ class ApiWireTest {
         }
         each("{\"count\":0}", "{\"count\":0}", "{\"zz_key_this_build_does_not_know\":1,\"count\":0}") { json ->
             assertEquals("CountShelves.Output from $json", CountShelves.Output(count = 0L), decoded(serializer<CountShelves.Output>(), json))
+        }
+        each("{\"picture\":\"\"}", "{\"picture\":\"\"}", "{\"zz_key_this_build_does_not_know\":1,\"picture\":\"\"}") { json ->
+            assertEquals("ShowPicture.Input from $json", ShowPicture.Input(picture = PictureCode("")), decoded(serializer<ShowPicture.Input>(), json))
+        }
+        each("{\"frame\":{\"picture\":\"\",\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}}", "{\"frame\":{\"picture\":\"\",\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}}", "{\"zz_key_this_build_does_not_know\":1,\"frame\":{\"picture\":\"\",\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}}") { json ->
+            assertEquals("ShowPicture.Output from $json", ShowPicture.Output(frame = Frame(picture = PictureCode(""), row = emptyList(), gaps = emptyList(), subject = Subject.story(Told(code = StoryCode(""))))), decoded(serializer<ShowPicture.Output>(), json))
         }
         each("{\"default\":\"\",\"val\":\"\",\"class\":\"\"}", "{\"default\":\"\",\"val\":\"\",\"class\":\"\"}", "{\"zz_key_this_build_does_not_know\":1,\"default\":\"\",\"val\":\"\",\"class\":\"\"}") { json ->
             assertEquals("Is.Input from $json", Is.Input(default = "", `val` = "", `class` = ""), decoded(serializer<Is.Input>(), json))
@@ -173,6 +189,12 @@ class ApiWireTest {
         each("{\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":null,\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":null,\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":null,\"heights\":[],\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":0,\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":null,\"rows\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":[],\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":null,\"slots\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":[]}", "{\"name\":\"\",\"notes\":[],\"weight\":0,\"heights\":[],\"rows\":[],\"slots\":null}") { json ->
             assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<Shelf>(), json) }
         }
+        each("{}", "{\"code\":null}") { json ->
+            assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<Told>(), json) }
+        }
+        each("{\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":null,\"row\":[],\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":\"\",\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":\"\",\"row\":null,\"gaps\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":\"\",\"row\":[],\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":\"\",\"row\":[],\"gaps\":null,\"subject\":{\"story\":{\"code\":\"\"}}}", "{\"picture\":\"\",\"row\":[],\"gaps\":[]}", "{\"picture\":\"\",\"row\":[],\"gaps\":[],\"subject\":null}") { json ->
+            assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<Frame>(), json) }
+        }
         each("{}", "{\"path\":null}") { json ->
             assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<GET>(), json) }
         }
@@ -211,6 +233,12 @@ class ApiWireTest {
         }
         each("{}", "{\"count\":null}") { json ->
             assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<CountShelves.Output>(), json) }
+        }
+        each("{}", "{\"picture\":null}") { json ->
+            assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<ShowPicture.Input>(), json) }
+        }
+        each("{}", "{\"frame\":null}") { json ->
+            assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<ShowPicture.Output>(), json) }
         }
         each("{\"val\":\"\",\"class\":\"\"}", "{\"default\":null,\"val\":\"\",\"class\":\"\"}", "{\"default\":\"\",\"class\":\"\"}", "{\"default\":\"\",\"val\":null,\"class\":\"\"}", "{\"default\":\"\",\"val\":\"\"}", "{\"default\":\"\",\"val\":\"\",\"class\":null}") { json ->
             assertThrows(json, IllegalArgumentException::class.java) { decoded(serializer<Is.Input>(), json) }
@@ -433,6 +461,23 @@ class ApiWireTest {
         assertEquals(listOf(NoteApp.notes, NoteApp.paper, NoteApp.web, NoteApp.desk), NoteApp.known)
         for (wrong in listOf("""{"app":1,"others":[],"reason":{"word":""}}""", """{"app":"notes","others":[null],"reason":{"word":""}}""")) {
             assertThrows(wrong, IllegalArgumentException::class.java) { decoded(serializer<Origin>(), wrong) }
+        }
+    }
+
+    /** A text type is the plain text on the wire, and a type of its own that holds any text. */
+    @Test
+    fun aTextTypeIsItsPlainText() {
+        val json = """{"picture":"p 筆記","story":"","row":["p1","p2"],"gaps":["s1",null],"subject":{"story":{"code":"s2"}}}"""
+        val row = listOf(PictureCode("p1"), PictureCode("p2"))
+        val subject = Subject.story(Told(code = StoryCode("s2")))
+        val frame = Frame(picture = PictureCode("p 筆記"), story = StoryCode(""), row = row, gaps = listOf(StoryCode("s1"), null), subject = subject)
+        assertEquals(frame, decoded(serializer<Frame>(), json))
+        assertEquals(json, OneRPCJson.encodeToString(serializer<Frame>(), frame))
+        assertEquals("p 筆記", frame.picture.rawValue)
+        assertEquals(2, mapOf(row[0] to 1, row[1] to 2)[PictureCode("p2")])
+        for (wrong in listOf("5", "null", """{"rawValue":"p"}""")) {
+            val told = json.replace("\"p 筆記\"", wrong)
+            assertThrows(wrong, IllegalArgumentException::class.java) { decoded(serializer<Frame>(), told) }
         }
     }
 }

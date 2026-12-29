@@ -141,7 +141,7 @@ struct WireFixture {
     count += 1
     switch type {
     // the path is no value the schema knows, so an app that drops an unknown one fails
-    case .string, .known: return .string(path)
+    case .string, .text, .known: return .string(path)
     case .bool: return .bool(true)
     case .int, .int64: return .integer(1 << 53 + 1 + 2 * Int64(count))
     case .double: return .double(Double(count) + 1.0 / 3)
@@ -219,7 +219,7 @@ struct WireFixture {
   private func zero(_ type: FieldType) throws -> String? {
     switch type.value {
     case _ where type.isOptional: nil
-    case .wire(.string), .wire(.known): "\"\""
+    case .wire(.string), .wire(.text), .wire(.known): "\"\""
     case .wire(.bool): "false"
     case .wire(.int), .wire(.int64), .wire(.double), .time: "0"
     case .wire(.list): "[]"
@@ -270,7 +270,7 @@ struct WireFixture {
     case .int, .int64, .double: "\"1\""
     case .bool: "\"true\""
     case .list(let item): quotedLiteral(item.type).map { "[\($0)]" }
-    case .string, .structure, .known, .choice: nil
+    case .string, .text, .structure, .known, .choice: nil
     }
   }
 
@@ -316,7 +316,7 @@ struct WireFixture {
         case .wire(.list): "[]"
         case .time: "Date(timeIntervalSince1970: 0)"
         case .wire(.structure(let name)): try swiftBuilt(try self.structure(named: .shared(name)))
-        case .wire(.known(let name)): "API.\(name)(rawValue: \"\")"
+        case .wire(.text(let name)), .wire(.known(let name)): "API.\(name)(rawValue: \"\")"
         case .wire(.choice(let name)):
           try choice(named: name).cases.first.map {
             "API.\(name).\($0.name)(\(try swiftBuilt(self.structure(named: .shared($0.structure)))))"
@@ -345,7 +345,7 @@ struct WireFixture {
         case .wire(.list): "emptyList()"
         case .time: "Instant.fromEpochMilliseconds(0L)"
         case .wire(.structure(let name)): try kotlinBuilt(try self.structure(named: .shared(name)))
-        case .wire(.known(let name)): "\(name)(\"\")"
+        case .wire(.text(let name)), .wire(.known(let name)): "\(name)(\"\")"
         case .wire(.choice(let name)):
           try choice(named: name).cases.first.map {
             "\(name).\($0.name)(\(try kotlinBuilt(self.structure(named: .shared($0.structure)))))"
@@ -636,6 +636,23 @@ struct WireFixture {
                   #expect(throws: DecodingError.self, "\(wrong)") { try decoded(API.Origin.self, wrong) }
               }
           }
+
+          /// A text type is the plain text on the wire, and a type of its own that holds any text.
+          @Test func aTextTypeIsItsPlainText() throws {
+              let json = #"{"gaps":["s1",null],"picture":"p 筆記","row":["p1","p2"],"story":"","subject":{"story":{"code":"s2"}}}"#
+              let (first, second) = (API.PictureCode(rawValue: "p1"), API.PictureCode(rawValue: "p2"))
+              let frame = API.Frame(
+                  picture: API.PictureCode(rawValue: "p 筆記"), story: API.StoryCode(rawValue: ""), row: [first, second],
+                  gaps: [API.StoryCode(rawValue: "s1"), nil], subject: .story(API.Told(code: API.StoryCode(rawValue: "s2"))))
+              #expect(try decoded(API.Frame.self, json) == frame)
+              #expect(try roundTripped(API.Frame.self, json) == json)
+              #expect(frame.picture.rawValue == "p 筆記")
+              #expect([first: 1, second: 2][API.PictureCode(rawValue: "p2")] == 2)
+              for wrong in ["5", "null", #"{"rawValue":"p"}"#] {
+                  let told = json.replacing(#""p 筆記""#, with: wrong)
+                  #expect(throws: DecodingError.self, "\(wrong)") { try decoded(API.Frame.self, told) }
+              }
+          }
       }
 
       """#
@@ -916,6 +933,23 @@ struct WireFixture {
               assertEquals(listOf(NoteApp.notes, NoteApp.paper, NoteApp.web, NoteApp.desk), NoteApp.known)
               for (wrong in listOf("""{"app":1,"others":[],"reason":{"word":""}}""", """{"app":"notes","others":[null],"reason":{"word":""}}""")) {
                   assertThrows(wrong, IllegalArgumentException::class.java) { decoded(serializer<Origin>(), wrong) }
+              }
+          }
+
+          /** A text type is the plain text on the wire, and a type of its own that holds any text. */
+          @Test
+          fun aTextTypeIsItsPlainText() {
+              val json = """{"picture":"p 筆記","story":"","row":["p1","p2"],"gaps":["s1",null],"subject":{"story":{"code":"s2"}}}"""
+              val row = listOf(PictureCode("p1"), PictureCode("p2"))
+              val subject = Subject.story(Told(code = StoryCode("s2")))
+              val frame = Frame(picture = PictureCode("p 筆記"), story = StoryCode(""), row = row, gaps = listOf(StoryCode("s1"), null), subject = subject)
+              assertEquals(frame, decoded(serializer<Frame>(), json))
+              assertEquals(json, OneRPCJson.encodeToString(serializer<Frame>(), frame))
+              assertEquals("p 筆記", frame.picture.rawValue)
+              assertEquals(2, mapOf(row[0] to 1, row[1] to 2)[PictureCode("p2")])
+              for (wrong in listOf("5", "null", """{"rawValue":"p"}""")) {
+                  val told = json.replace("\"p 筆記\"", wrong)
+                  assertThrows(wrong, IllegalArgumentException::class.java) { decoded(serializer<Frame>(), told) }
               }
           }
       }

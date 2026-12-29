@@ -167,30 +167,43 @@ The apps then call the methods ([Client](#client), [TypeScript](#typescript)) an
 ### Methods and structs
 
 A method is an enum that says who calls it and holds what it takes and what it answers. A struct two methods share is
-declared beside them, and so is an enum, of a field's known values ([Known values](#known-values)) or of structs
-([Enums of structs](#enums-of-structs)). Each struct's `var` properties are its fields, and a field's JSON name is its
-property's own name, or its raw value in a `CodingKeys` enum the struct declares.
+declared beside them, and so are a text type ([Text types](#text-types)) and an enum, of a field's known values ([Known
+values](#known-values)) or of structs ([Enums of structs](#enums-of-structs)). Each struct's `var` properties are its
+fields, and a field's JSON name is its property's own name, or its raw value in a `CodingKeys` enum the struct declares.
 
 - `enum Name: SignedIn` is a method of a signed-in caller, `enum Name: SignedOut` one called before sign-in; each
   holds `struct Input` and `struct Output`, with no fields when it takes or answers nothing. Its path is the path
   prefix and `Name`, sent as a POST of its input's JSON.
 - `enum Name: Get` holds `struct Output` alone: it is sent as a GET with no body and called signed out, as a cache in
   front of the server can answer it.
+- Neither `SignedOut` nor any other kind says that the caller is the server's own page. A page of another site can have
+  a browser send a request too, with the cookies the browser holds for the server, and `oneRPCAnswer` sees no header.
+  A server that a browser calls checks these itself, of signed-out methods as of signed-in ones, before it calls
+  `oneRPCAnswer`:
+  - A POST whose `Origin` is not the page's own, compared whole, is refused, and one with no `Origin` is too. Where apps
+    call the same server, whose requests have none, one with none is answered and no cookie is read or set for it, and
+    an app signs in by a header.
+  - A POST's `Content-Type` is `application/json`, which a page of another site cannot send without the server's leave.
+  - The body has a bound, which the server holds while it reads it.
+  - No method that writes is a `Get`: a link or an image of any page sends a GET, often with no `Origin`.
 - A schema struct outside the methods is one that the fields of a method or a document hold, a document, or the error
-  body. One that none of these reaches or that inherits anything else is refused.
+  body. One that none of these reaches is refused, and so is one that inherits anything but the `Error`, the `Document`
+  or the `String` of the bullets below.
 - `struct Name: Error` is the schema's error body: every schema has exactly one, the body of each response of another
   status than 200, which a client function throws and a server's failure gives. It has at least one
   field that is no `T?`.
 - `struct Name: Document` is a JSON document that is no method's input or output ([Document](#document)). It has at
   least one field that is no `T?`, and a field may hold it as it holds any schema struct.
+- `struct Name: String {}` is a text type, a string that no other passes for ([Text types](#text-types)). It is reached
+  as any other.
 - `enum Name: String` is the known values of a field ([Known values](#known-values)). One that no method, document or
   error body reaches is refused, as a struct is.
 - `enum Name { case a(Struct), b(Other) }` is one of several structs ([Enums of structs](#enums-of-structs)). It and
   its structs are reached as any other.
 - No struct, enum, method or field is written with an attribute or a modifier (`@available`, `private`): no generated
   file would hold it, and each generated type is public.
-- A file's top level holds `import` lines, schema structs, the two kinds of enum and methods, nothing else: a struct
-  or an enum inside another declaration is refused, and so is an enum that inherits anything but `String` or a
+- A file's top level holds `import` lines, schema structs, text types, the two kinds of enum and methods, nothing else:
+  a struct or an enum inside another declaration is refused, and so is an enum that inherits anything but `String` or a
   method's kind.
 - A method's name begins with a capital letter and is ASCII letters, digits and `_`, as its path is; it is no struct's
   or enum's name. Its `Input` and `Output` are its own: no field holds them.
@@ -212,6 +225,7 @@ A field is written `var name: Type`.
   | `T?` | a field that may have no value ([Required](#required)); never `T??` |
   | `[T]` | a list |
   | a schema struct | |
+  | a text type | a string that no other passes for ([Text types](#text-types)) |
   | an enum | of known values ([Known values](#known-values)) or of structs ([Enums of structs](#enums-of-structs)) |
 
 - A schema struct holds fields and a `CodingKeys` enum, nothing else, and its `CodingKeys` holds cases alone, one for
@@ -325,6 +339,60 @@ read as no time; a body that lacks a `Date` is not read. Every Kotlin file start
   under some whole milliseconds, so dropping what is finer would write the millisecond before. So a time the app made is
   not equal to the same time read back, and one it compares later is the one the server answered.
 - A calendar day (`2026-12-15`) is no time: it is a `String` the handler checks.
+
+### Text types
+
+Two ids that are both `String` pass for one another, and no compiler refuses the swap. An id, a code or a key has a
+type of its own, a struct that inherits `String` and holds nothing:
+
+```swift
+// Schema/v1/Picture.swift
+/// What a picture is stored under.
+struct PictureCode: String {}
+
+/// What a story is opened by.
+struct StoryCode: String {}
+
+enum AddPicture: SignedIn {
+  struct Input {
+    var picture: PictureCode
+    var story: StoryCode?
+  }
+
+  struct Output {
+    var pictures: [PictureCode]
+  }
+}
+```
+
+On the wire it is the plain string. In each language it is a type that neither a string nor another text type is
+given for, made from a string by its name and in no other way:
+
+```swift
+let picture = API.PictureCode(rawValue: stored)
+let file = "pictures/\(picture.rawValue).jpg"
+```
+
+```kotlin
+val picture = PictureCode(stored)
+val file = "pictures/${picture.rawValue}.jpg"
+```
+
+```ts
+const picture = PictureCode(stored);
+const file = `pictures/${picture}.jpg`;
+```
+
+- In Swift it is a struct and in Kotlin a value class, read back by `rawValue`. The value itself, put into a string,
+  is no error and prints its type too: `PictureCode(rawValue: "p1")` in Swift.
+- In TypeScript it is a string wherever one is read: a key, a template, a comparison, an argument. `PictureCode` is the
+  type and the function that makes it, so an app needs no `as`; given what is no string, as untyped code may, the
+  function throws a `OneRPCWireError`.
+- It says which text it is and checks nothing of it: `PictureCode(rawValue: "")` is one. What a code may be, the handler
+  checks, as it does of a `String`.
+- It is a field's type, also as `T?` and in a list. A case of an enum of structs holds it in a field of its struct.
+- A released field turns from `String` to a text type, back, and to another text type, whenever it is wanted
+  ([Versions](#versions)).
 
 ### Known values
 
@@ -506,19 +574,20 @@ never changed, so an API's names are the same in every language. This holds what
 released name is never changed, and the language may be asked for later.
 
 - Escaped: a word one language reserves, as a field, a case or a method's function (`default`, `when`, `delete`).
-- Refused as the name of a struct, an enum or a method: a name of a language's or of an imported library's that the
-  files use by its short name (`String`, `Promise`, `Date`, `Json`); one that a language has for a type's own (`Type`,
-  `Protocol` and `RawValue` in Swift, `Companion` in Kotlin); of the files' own names `API`, which holds the types in
-  Swift, `Input`, `Output` and `Api_generatedKt`; and each that begins with `OneRPC`, in capitals or not, as the other
-  types of the files' own do, used now or not, so that a later version of OneRPC adds one without meeting a schema's.
-- Refused as the name of a struct, an enum or a method: one that differs from another's in capitals alone, `Note` and
-  `NOTE`, and so for the cases of one enum of structs, where `companion` and `oneRPCCases` are refused too. Kotlin's
-  compiler writes each class into a file by its name, and a Mac's usual file system holds the two as one, so a class
-  would be lost with no word. A method with no field has no class of its own name, and the classes of two functions the
-  compiler numbers apart, so such a method is free of this. A name that a release's record holds ([Versions](#versions))
-  is never refused for this, as it can be changed no more; of a new name and a released one, the new one is refused,
-  wherever the two stand. The Kotlin of a pair that a record holds is built where the file system tells capitals apart,
-  as Linux's does.
+- Refused as the name of a struct, a text type, an enum or a method: a name of a language's or of an imported library's
+  that the files use by its short name (`String`, `Promise`, `Date`, `Json`); one that a language has for a type's own
+  (`Type`, `Protocol` and `RawValue` in Swift, `Companion` in Kotlin); of the files' own names `API`, which holds the
+  types in Swift, `Input`, `Output` and `Api_generatedKt`; and each that begins with `OneRPC`, in capitals or not, as
+  the other types of the files' own do, used now or not, so that a later version of OneRPC adds one without meeting a
+  schema's.
+- Refused as the name of a struct, a text type, an enum or a method: one that differs from another's in capitals alone,
+  `Note` and `NOTE`, and so for the cases of one enum of structs, where `companion` and `oneRPCCases` are refused too.
+  Kotlin's compiler writes each class into a file by its name, and a Mac's usual file system holds the two as one, so a
+  class would be lost with no word. A method with no field has no class of its own name, and the classes of two
+  functions the compiler numbers apart, so such a method is free of this. A name that a release's record holds
+  ([Versions](#versions)) is never refused for this, as it can be changed no more; of a new name and a released one, the
+  new one is refused, wherever the two stand. The Kotlin of a pair that a record holds is built where the file system
+  tells capitals apart, as Linux's does.
 - Refused as a field: what a value has of its own, `self` and `hashValue` in Swift and the names every JavaScript
   object has, `toString`, `constructor` and `valueOf` among them, where a field with no value would be read as
   JavaScript's function; a document's `json`, as its Swift type has `json()`; and each that begins with `_`, as
@@ -535,6 +604,7 @@ generated files where an agent reads it. The schema's text is the whole comment 
 
 - A struct's, an `Input`'s and an `Output`'s is on its Swift struct and its Kotlin class, and a field's on its property
   in both. A `var` of several fields gives its comment to each.
+- A text type's is on its Swift struct and its Kotlin class.
 - An enum of known values' is on its type in both, and a case's on its constant. A `case` of several gives its comment
   to each.
 - An enum of structs' is on its Swift enum and its Kotlin interface, and a case's on its Swift case and its Kotlin
@@ -624,7 +694,8 @@ OneRPC: Schema/v1/Notes.swift:5: Note.id is Int and is released as String; put i
   the app and the server are built of the files and the record would hold a wire that no build has. It names each such
   file on a line of its own: `swift run generate`, commit what it wrote, then `swift run generate release`.
 - It says of each version what is released now and was not before: each new method, document, struct and enum by its line
-  of the record, and each other new line; or that nothing is. That cannot be taken back.
+  of the record, and each other new line; or that nothing is. A text type has no line, as the record holds `String` where
+  it stands. That cannot be taken back.
 - Released: each method, its kind, each document, the error body, every struct they hold with each field's JSON name
   and type, each case of an enum of structs with its struct, each known value as it is on the wire, and the version's
   path prefix.
@@ -635,6 +706,10 @@ OneRPC: Schema/v1/Notes.swift:5: Note.id is Int and is released as String; put i
   know; a case more of an enum of structs that released inputs alone hold, as an installed app sends the cases it has
   and the server's `switch` does not compile without the new one (it is deployed before the app that sends it); a
   comment, the order of the fields and of the cases, a field's Swift name under the same JSON name.
+- Free too: a `String` turned into a text type, a text type turned into a `String` or into another, in a list and in a
+  `T?` as well, and a text type's name. Each sends and reads the same bytes and refuses the same ones, so an installed app
+  and the server read each other whichever of the two has changed. The record has `String` for each. An enum of known
+  values is no text type: a field is turned from one into the other in neither direction.
 - A field more of an input is refused, a `T?` too: the server would have to know for good what each older app leaves
   out, and no compiler asks it to.
 - A change of one method is a method of another name; a change of the error body or of a struct many methods hold is a
@@ -961,6 +1036,8 @@ export async function keep(note: Note, token: string): Promise<string> {
 - An enum of known values is the union of its strings and `OneRPCUnknown`, `{ unknown: string }`, which a value this
   build does not know is read as, and written back from as it came. So a misspelt value does not compile, and a
   `switch` has a `default` for the unknown one. `Provider.known` is the list.
+- A text type is a `string` with a mark that the compiler alone sees, and a function of its name makes it from one
+  ([Text types](#text-types)).
 - An enum of structs is a union by `kind`, its struct in `value`: `{ kind: "apple", value: { … } }`. A `switch` over
   `kind` in a function that returns a value for each does not compile when the schema gains a case.
 - A client's function throws `OneRPCRefused`, its `error` the schema's error body, `OneRPCUnreadableAnswer` or
@@ -1110,10 +1187,10 @@ rule:
 
 - `OneRPCWire.whyCostly(text:)`, before a text is compared, sorted, hashed or looked up in a `Dictionary` or a `Set`: a
   header, a path (the request's own and the one in `.noSuchMethod`), a `String` of an input, which reaches the handler
-  as it was sent. A generated struct is `Hashable`, so `==` of two inputs, and a `Set` or a `Dictionary` of them,
-  compares or hashes each `String` in them: ask of each of those first. A type's own `init(from:)` may ask it of a
-  field and throw what it says with `decodingError(at:problemThatMayBeLogged:)`, as `Story` does below: the misfit then
-  has the field as its place.
+  as it was sent, and a text type's `rawValue`, as that is compared and hashed as a `String` is. A generated struct is
+  `Hashable`, so `==` of two inputs, and a `Set` or a `Dictionary` of them, compares or hashes each `String` in them:
+  ask of each of those first. A type's own `init(from:)` may ask it of a field and throw what it says with
+  `decodingError(at:problemThatMayBeLogged:)`, as `Story` does below: the misfit then has the field as its place.
 - `OneRPCWire.read(Settings.self, from: json, nameOfTheWhole:)`, for a JSON besides a method's body: one in a `String`
   of an input, given as `Data(text.utf8)`, or in a header, a webhook's body, a document. It is in place of a
   `JSONDecoder`, which may end the process at one that nests too deep and at some numbers spelled at length, takes a
@@ -1334,6 +1411,7 @@ another kind than goes there TypeScript says what it says of one it reads, but `
 goes and `a Date` where a time goes, `the note: due: expected a Date, found a number`. It says `found no value` for
 `undefined`, `found a bigint` or the like by the value's `typeof`, and `an item never set` for a hole in an array. A
 text to read that is no string, as untyped code may give one and a `send` an answer's body, is told so too: `the body:
+expected a string, found no value`; and so is what a text type's function is given, `the text of a PictureCode:
 expected a string, found no value`. An enum of structs whose `kind` is none of its cases is `expected an object with one
 of the kinds (google, apple), found none of them`. TypeScript's `why` is one text, the name of the whole, the place and
 the problem.

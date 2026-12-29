@@ -25,6 +25,9 @@ let package = Package(
       ],
       swiftSettings: strict),
     .target(
+      name: "SwappedTexts", dependencies: [.product(name: "App", package: "App")],
+      swiftSettings: strict),
+    .target(
       name: "RemovedNames", dependencies: [.product(name: "App", package: "App")],
       swiftSettings: strict),
   ]

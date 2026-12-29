@@ -33,6 +33,16 @@ configurations[runtime.implementationConfigurationName].extendsFrom(
     configurations.implementation.get(),
 )
 
+// one text type given for another: it does not build, no other task asks for it, and the step
+// swapped-texts-kotlin of the gate holds the errors it fails with
+val swappedTexts = sourceSets.create("swappedTexts")
+
+configurations[swappedTexts.implementationConfigurationName].extendsFrom(
+    configurations.implementation.get(),
+)
+
+dependencies { swappedTexts.implementationConfigurationName(sourceSets.main.get().output) }
+
 // the program that lists the public declarations of a generated file, which the gate's step
 // public-names runs on the last version's and on this commit's. It compiles them itself, as each is
 // of an API of its own, and the one of the last version need not build without a warning

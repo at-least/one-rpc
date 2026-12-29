@@ -440,6 +440,21 @@
     "retryAfter": 4.333333333333333
   },
   "Extra": {},
+  "Frame": {
+    "gaps": [
+      "Frame.gaps[0]"
+    ],
+    "picture": "Frame.picture",
+    "row": [
+      "Frame.row[0]"
+    ],
+    "story": "Frame.story",
+    "subject": {
+      "story": {
+        "code": "Frame.subject.story.code"
+      }
+    }
+  },
   "GET": {
     "path": "GET.path"
   },
@@ -1290,6 +1305,29 @@
       "words": 9007199254741105
     },
     "weight": 71.33333333333333
+  },
+  "ShowPicture.Input": {
+    "picture": "ShowPicture.Input.picture"
+  },
+  "ShowPicture.Output": {
+    "frame": {
+      "gaps": [
+        "ShowPicture.Output.frame.gaps[0]"
+      ],
+      "picture": "ShowPicture.Output.frame.picture",
+      "row": [
+        "ShowPicture.Output.frame.row[0]"
+      ],
+      "story": "ShowPicture.Output.frame.story",
+      "subject": {
+        "story": {
+          "code": "ShowPicture.Output.frame.subject.story.code"
+        }
+      }
+    }
+  },
+  "Told": {
+    "code": "Told.code"
   },
   "WhoAmI.Output": {
     "name": "WhoAmI.Output.name",

@@ -22,6 +22,8 @@ public protocol OneRPCSignedOutHandler: Sendable {
   func wake() async throws(Failure)
   /// How many shelves there are, counted at each call.
   func countShelves() async throws(Failure) -> API.CountShelves.Output
+  /// Shows a picture by its code.
+  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output
   func `is`(_ input: API.Is.Input) async throws(Failure)
 }
 
@@ -92,6 +94,11 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
       return try await Failed.answer("CountShelves", sent: verb, body) {
         (_: OneRPCWire.Nothing) throws(SignedOut.Failure) -> API.CountShelves.Output in
         try await signedOut.countShelves()
+      }
+    case "ShowPicture":
+      return try await Failed.answer("ShowPicture", sent: verb, body) {
+        (input: API.ShowPicture.Input) throws(SignedOut.Failure) -> API.ShowPicture.Output in
+        try await signedOut.showPicture(input)
       }
     case "Is":
       return try await Failed.answer("Is", sent: verb, body) {

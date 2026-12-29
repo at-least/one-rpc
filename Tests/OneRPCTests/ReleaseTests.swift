@@ -262,12 +262,79 @@ struct ReleaseTests {
         with: "  /// None.\n  var at: Date?\n  var id: String\n"
       ).replacing("due = \"due: at\"", with: "at = \"due: at\"")
     ),
+    // a text type is the plain text on the wire, and its name is on none
+    (
+      "a String that is a text type now",
+      notes.replacing("var id: String\n", with: "var id: NoteCode\n")
+        + "\nstruct NoteCode: String {}"
+    ),
   ])
   func whatNoInstalledAppSeesIsNoChange(what: String, schema: String) throws {
     let project = try Project(notes)
     try project.release()
     try project.write(schema)
     #expect(project.refusal() == "generate refused nothing", "\(what)")
+  }
+
+  /// Each beside each of the others, so in both directions: what an installed app sends and reads is one plain text.
+  @Test func aFieldTurnsFromAStringToATextTypeAndBackAndToAnotherOne() throws {
+    let schemas = ["String", "PictureCode", "StoryCode"].map { type in
+      """
+      enum Put: SignedIn {
+        struct Input { var one: \(type); var other: \(type)?; var list: [\(type)]; var rows: [[\(type)?]]? }
+        struct Output { var one: \(type); var other: \(type)?; var list: [\(type)]; var rows: [[\(type)?]]? }
+      }
+      struct Refused: Error { var code: \(type) }
+      """ + (type == "String" ? "" : "\nstruct \(type): String {}")
+    }
+    for released in schemas {
+      let project = try Project(released)
+      try project.release()
+      let text = try project.text(of: record)
+      #expect(text.contains("\nPut.Input.list: [String]\n"), "\(text)")
+      #expect(!text.contains("Code"), "\(text)")
+      for now in schemas {
+        try project.write(now)
+        #expect(project.refusal() == "generate refused nothing", "\(released)\n\(now)")
+      }
+    }
+  }
+
+  @Test(arguments: [
+    (
+      "enum NoteApp: String { case notes, web = \"the web\" }", "struct NoteApp: String {}",
+      [
+        "5: Note.app is String on the wire, by the text type NoteApp, and is released as NoteApp; put it back, as installed apps hold Note",
+        "9: NoteApp is struct NoteApp: String {} and is released as String; put it back, as installed apps hold NoteApp",
+      ]
+    ),
+    (
+      "struct Extra {}", "struct Extra: String {}",
+      [
+        "10: Extra is struct Extra: String {} and is released as struct; put it back, as installed apps hold Extra",
+        "14: PutNote.Input.extra is String on the wire, by the text type Extra, and is released as Extra; put it back, as installed apps hold PutNote",
+      ]
+    ),
+    (
+      "var rows: [[Int?]]", "var rows: [[NoteCode?]]",
+      [
+        "6: Note.rows is [[String?]] on the wire, by the text type NoteCode, and is released as [[Int?]]; put it back, as installed apps hold Note"
+      ]
+    ),
+  ])
+  func whatIsReleasedAsAnotherTypeIsNotTurnedIntoATextType(
+    released: String, now: String, whats: [String]
+  ) throws {
+    let project = try Project(notes)
+    try project.release()
+    #expect(notes.contains(released), "\(notes)")
+    let code = now.contains("NoteCode") ? "\nstruct NoteCode: String {}" : ""
+    try project.write(notes.replacing(released, with: now) + code)
+    let refusals = project.refusal().split(separator: "\n").map(String.init)
+    #expect(refusals.count == whats.count, "\(refusals)")
+    for (refusal, what) in zip(refusals, whats) {
+      #expect(refusal.hasPrefix("OneRPC: Schema/v1/Notes.swift:\(what) as "))
+    }
   }
 
   @Test func theNextReleaseAddsWhatIsNewAndFreezesItToo() throws {
@@ -451,13 +518,13 @@ struct ReleaseTests {
     (
       "struct FAQ { var b: Int }\nenum Put: Get { struct Output { var a: [FAQ] } }",
       "struct Faq { var b: Int }\nenum Put: Get { struct Output { var a: [faq] } }",
-      "Put.Output.a has type [faq], and no schema struct or enum faq is declared; hold FAQ, as it is released, var a: [FAQ], or write another type; ",
+      "Put.Output.a has type [faq], and no schema struct, text type or enum faq is declared; hold FAQ, as it is released, var a: [FAQ], or write another type; ",
       "struct FAQ { var b: Int }\nenum Put: Get { struct Output { var a: [FAQ] } }"
     ),
     (
       "struct FAQ { var b: Int }\nenum Put: Get { struct Output { var a: FAQ } }",
       "struct faq { var b: Int }\nenum Put: Get { struct Output { var a: Faq } }",
-      "Put.Output.a has type Faq, and no schema struct or enum Faq is declared; hold FAQ, as it is released, var a: FAQ, or write another type; ",
+      "Put.Output.a has type Faq, and no schema struct, text type or enum Faq is declared; hold FAQ, as it is released, var a: FAQ, or write another type; ",
       "struct FAQ { var b: Int }\nenum Put: Get { struct Output { var a: FAQ } }"
     ),
     // a struct to declare is given no name beside it

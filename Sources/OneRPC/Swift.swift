@@ -27,7 +27,8 @@ private func swiftType(_ type: Wire, structPrefix: String = "") -> String {
   case .double: "Double"
   case .list(let item):
     "[" + swiftType(item.type, structPrefix: structPrefix) + (item.isOptional ? "?]" : "]")
-  case .structure(let name), .known(let name), .choice(let name): structPrefix + name
+  case .structure(let name), .text(let name), .known(let name), .choice(let name):
+    structPrefix + name
   }
 }
 
@@ -53,6 +54,9 @@ func swiftText(_ schema: Schema, pathPrefix: String, schemaFolder: String, runti
     """
   for structure in schema.shared {
     out += declaration(of: structure, indent: "  ") + "\n"
+  }
+  for text in schema.texts {
+    out += declaration(of: text) + "\n"
   }
   for known in schema.knownValues {
     out += declaration(of: known) + "\n"
@@ -144,6 +148,21 @@ private func declaration(of structure: Structure, indent: String) -> String {
     out += "\(indent)    case \(escapedName(field)) = \"\(field.jsonName)\"\n"
   }
   return out + "\(indent)  }\n\(indent)}\n"
+}
+
+/// No ExpressibleByStringLiteral and no init without a label: a String becomes one where the code says so alone. It is
+/// read by the conformance Swift gives a RawRepresentable, as any String is, so that a String of the schema may become one.
+private func declaration(of text: TextType) -> String {
+  swiftComment(text.comment, indent: "  ") + """
+      public struct \(text.name): RawRepresentable, Codable, Hashable, Sendable {
+        public let rawValue: String
+
+        public init(rawValue: String) {
+          self.rawValue = rawValue
+        }
+      }
+
+    """
 }
 
 /// A struct, not an enum: a value the schema does not know yet is kept, and a switch over it needs a default.

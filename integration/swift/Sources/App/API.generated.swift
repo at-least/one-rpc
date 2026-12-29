@@ -248,6 +248,52 @@ public enum API: Sendable {
     }
   }
 
+  public struct Told: Codable, Hashable, Sendable {
+    public var code: StoryCode
+
+    public init(
+      code: StoryCode
+    ) {
+      self.code = code
+    }
+
+    enum CodingKeys: String, CodingKey {
+      case code = "code"
+    }
+  }
+
+  /// Holds a text type in each way a field can, and in a case's struct.
+  public struct Frame: Codable, Hashable, Sendable {
+    public var picture: PictureCode
+    /// None where no story is told of it.
+    public var story: StoryCode?
+    public var row: [PictureCode]
+    public var gaps: [StoryCode?]
+    public var subject: Subject
+
+    public init(
+      picture: PictureCode,
+      story: StoryCode? = nil,
+      row: [PictureCode],
+      gaps: [StoryCode?],
+      subject: Subject
+    ) {
+      self.picture = picture
+      self.story = story
+      self.row = row
+      self.gaps = gaps
+      self.subject = subject
+    }
+
+    enum CodingKeys: String, CodingKey {
+      case picture = "picture"
+      case story = "story"
+      case row = "row"
+      case gaps = "gaps"
+      case subject = "subject"
+    }
+  }
+
   public struct GET: Codable, Hashable, Sendable {
     public var path: String
 
@@ -866,6 +912,23 @@ public enum API: Sendable {
     }
   }
 
+  /// What a picture is asked for by.
+  public struct PictureCode: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+  }
+
+  public struct StoryCode: RawRepresentable, Codable, Hashable, Sendable {
+    public let rawValue: String
+
+    public init(rawValue: String) {
+      self.rawValue = rawValue
+    }
+  }
+
   /// An app notes come from.
   public struct NoteApp: RawRepresentable, Codable, Hashable, Sendable {
     public let rawValue: String
@@ -1061,6 +1124,11 @@ public enum API: Sendable {
     case encode(Extra)
   }
 
+  public enum Subject: Codable, Hashable, Sendable {
+    case story(Told)
+    case nothing(Extra)
+  }
+
   public enum Inheritance: Codable, Hashable, Sendable {
     case toString(Extra)
     case constructor(Extra)
@@ -1213,6 +1281,39 @@ public enum API: Sendable {
 
       enum CodingKeys: String, CodingKey {
         case count = "count"
+      }
+    }
+  }
+
+  public enum ShowPicture: Sendable {
+    /// Relative to the server's base URL, as pathPrefix is.
+    public static let path = API.pathPrefix + "ShowPicture"
+
+    public struct Input: Codable, Hashable, Sendable {
+      public var picture: PictureCode
+
+      public init(
+        picture: PictureCode
+      ) {
+        self.picture = picture
+      }
+
+      enum CodingKeys: String, CodingKey {
+        case picture = "picture"
+      }
+    }
+
+    public struct Output: Codable, Hashable, Sendable {
+      public var frame: Frame
+
+      public init(
+        frame: Frame
+      ) {
+        self.frame = frame
+      }
+
+      enum CodingKeys: String, CodingKey {
+        case frame = "frame"
       }
     }
   }
@@ -1534,6 +1635,33 @@ extension API.Attachment {
 }
 
 /// An object of one key, its case's name; one with none of them or two is refused.
+extension API.Subject {
+  private enum CodingKeys: String, CodingKey {
+    case story = "story"
+    case nothing = "nothing"
+  }
+
+  public init(from decoder: any Decoder) throws {
+    let c = try decoder.container(keyedBy: CodingKeys.self)
+    guard let key = c.allKeys.first, c.allKeys.count == 1 else {
+      throw OneRPCWire.notOneCase(of: "story, nothing", hasSeveral: !c.allKeys.isEmpty, at: c.codingPath)
+    }
+    switch key {
+    case .story: self = .story(try c.decode(API.Told.self, forKey: .story))
+    case .nothing: self = .nothing(try c.decode(API.Extra.self, forKey: .nothing))
+    }
+  }
+
+  public func encode(to encoder: any Encoder) throws {
+    var c = encoder.container(keyedBy: CodingKeys.self)
+    switch self {
+    case .story(let value): try c.encode(value, forKey: .story)
+    case .nothing(let value): try c.encode(value, forKey: .nothing)
+    }
+  }
+}
+
+/// An object of one key, its case's name; one with none of them or two is refused.
 extension API.Inheritance {
   private enum CodingKeys: String, CodingKey {
     case toString = "toString"
@@ -1623,6 +1751,11 @@ extension OneRPCSignedOutTransport {
   /// How many shelves there are, counted at each call.
   public func countShelves() async throws(OneRPCCallError<Failure>) -> API.CountShelves.Output {
     try await OneRPCCallError.answer(to: .post(name: "CountShelves", body: Data("{}".utf8)), send: send)
+  }
+
+  /// Shows a picture by its code.
+  public func showPicture(_ input: API.ShowPicture.Input) async throws(OneRPCCallError<Failure>) -> API.ShowPicture.Output {
+    try await OneRPCCallError.answer(posting: input, to: "ShowPicture", send: send)
   }
 
   public func `is`(_ input: API.Is.Input) async throws(OneRPCCallError<Failure>) {

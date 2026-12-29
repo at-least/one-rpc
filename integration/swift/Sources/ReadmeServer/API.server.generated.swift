@@ -27,6 +27,7 @@ public protocol OneRPCSignedInHandler: Sendable {
   func link(_ input: API.Link.Input, as identity: Identity) async throws(Failure) -> API.Link.Output
   /// Keeps the note in place of the one of the same id.
   func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output
+  func addPicture(_ input: API.AddPicture.Input, as identity: Identity) async throws(Failure) -> API.AddPicture.Output
 }
 
 /// The answer to one HTTP request, whatever comes of it. verb is the request's method as it was sent, and path its
@@ -61,6 +62,11 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
       return try await Failed.answer("ListNotes", sent: verb) {
         () throws(SignedOut.Failure) -> API.ListNotes.Output in
         try await signedOut.listNotes()
+      }
+    case "AddPicture":
+      return try await Failed.answer("AddPicture", sent: verb, body, signedInCall) {
+        (input: API.AddPicture.Input, caller: SignedIn.Identity) throws(SignedIn.Failure) -> API.AddPicture.Output in
+        try await signedIn.addPicture(input, as: caller)
       }
     case "SignIn":
       return try await Failed.answer("SignIn", sent: verb, body) {

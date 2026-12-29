@@ -21,7 +21,7 @@ private func schema(_ source: String) throws(Refusal) -> Schema {
 private let errorBody = "struct E: Error { var code: String }"
 
 private let topRule =
-  "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, enums of known values, enum Name: String { case a, b }, enums of structs, enum Name { case a(Struct), b(Other) }, and methods, enum Name: SignedIn (or : SignedOut, or : Get)"
+  "the schema's top level holds import lines, schema structs, struct Name { var field: Type }, text types, struct Name: String {}, enums of known values, enum Name: String { case a, b }, enums of structs, enum Name { case a(Struct), b(Other) }, and methods, enum Name: SignedIn (or : SignedOut, or : Get)"
 
 struct StructuresTests {
   @Test func aStructIsFoundOnceAndBeforeItsHolderHoweverItIsHeld() throws {
@@ -423,7 +423,7 @@ struct StructuresTests {
     #expect(
       throws: Refusal([
         Fault(
-          "A is written : Codable; write : Error alone on the error body, : Document alone on a document and nothing on another struct, \(already)",
+          "A is written : Codable; write : Error alone on the error body, : Document alone on a document, : String alone on a text type, struct A: String {}, and nothing on another struct, \(already)",
           at: SchemaPlace(file: file, line: 2)),
         Fault(
           "P.Output is written : Hashable; take it out, a method's own Input and Output inherit nothing, \(already)",

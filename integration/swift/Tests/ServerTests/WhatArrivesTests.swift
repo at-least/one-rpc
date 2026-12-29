@@ -54,6 +54,11 @@ private struct SignedOut: OneRPCSignedOutHandler {
       shelves: shelves, urlPath: "", marker: API.Extra(), lastMarker: nil, markers: [])
   }
 
+  func showPicture(_ input: API.ShowPicture.Input) async throws(Refused) -> API.ShowPicture.Output {
+    API.ShowPicture.Output(
+      frame: API.Frame(
+        picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
+  }
   func putDraft(_ input: API.PutDraft.Input) async throws(Refused) -> API.PutDraft.Output {
     API.PutDraft.Output(shelf: shelf(notes: [input.note]))
   }

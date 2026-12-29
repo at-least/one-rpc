@@ -19,7 +19,7 @@ private func typeScriptType(_ type: Wire) -> String {
     case (.list, false): "readonly (" + typeScriptType(item.type) + ")[]"
     case (_, false): "readonly " + typeScriptType(item.type) + "[]"
     }
-  case .structure(let name), .known(let name), .choice(let name): name
+  case .structure(let name), .text(let name), .known(let name), .choice(let name): name
   }
 }
 
@@ -39,6 +39,11 @@ private func present(_ type: FieldType, _ direction: Direction) -> String {
 private func function(_ type: Wire, _ direction: Direction) -> String {
   switch type {
   case .string: "\(direction).text"
+  case .text(let name):
+    switch direction {
+    case .read: "read.textAs(\(name))"
+    case .write: "write.text"
+    }
   case .bool: "\(direction).flag"
   case .int, .int64: "\(direction).whole"
   case .double: "\(direction).double"
@@ -89,6 +94,7 @@ func typeScriptSchema(_ schema: Schema, pathPrefix: String) -> String {
     """,
   ]
   parts += schema.shared.map { declaration(of: $0, indent: "") }
+  parts += schema.texts.map(declaration(of:))
   parts += schema.knownValues.map(declaration(of:))
   parts += schema.choices.map(declaration(of:))
   for method in schema.methods where !method.structures.isEmpty {
@@ -121,6 +127,20 @@ private func declaration(of structure: Structure, indent: String) -> String {
       "\(indent)  readonly \(field.name)\(field.type.isOptional ? "?" : ""): \(typeScriptType(field.type));\n"
   }
   return out + "\(indent)}\n"
+}
+
+/// The type and the function that makes one have one name, as in Swift and Kotlin.
+private func declaration(of text: TextType) -> String {
+  let name = text.name
+  return typeScriptComment(text.comment, indent: "") + """
+    export type \(name) = OneRPCText<"\(name)">;
+
+    /** Makes a \(name) of a text. A string becomes a \(name) in no other way. */
+    export function \(name)(text: string): \(name) {
+      return read.madeText("\(name)", text);
+    }
+
+    """
 }
 
 /// A union of the values themselves, so a misspelt one does not compile; one of a later server is no plain string.
