@@ -211,7 +211,7 @@
             "SwappedTexts.kt:12:47 Operator '==' cannot be applied to 'PictureCode' and 'StoryCode'."
           ],
           "only-on": "linux",
-          "reads": ["integration/kotlin"],
+          "reads": ["integration/kotlin", "one-gate.json"],
           "fix": "a text given for another compiled, or the build failed of something else: mend what the writer writes, or the source set"
         },
         {
