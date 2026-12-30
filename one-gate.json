@@ -90,6 +90,7 @@
           "why": "its tests read what they compare with across the repository",
           "swift-test": { "package": ".", "targets": ["AcceptanceTests", "OneRPCTests"] },
           "environment": { "ONERPC_UPDATE": "0" },
+          "stops-when-silent": 210,
           "always-runs": true
         }
       ]
@@ -134,6 +135,7 @@
         {
           "check": "checks-test",
           "swift-test": { "package": "checks", "targets": ["PublicNamesTests", "ReadmePackageTests"] },
+          "stops-when-silent": 350,
           "only-on": "linux"
         }
       ],
@@ -150,6 +152,7 @@
         {
           "step": "swift",
           "swift-test": { "package": "integration/swift", "targets": ["AppTests", "ServerTests", "ReadmeBlocksTests"] },
+          "stops-when-silent": 140,
           "reads": ["integration/swift", "integration/wire.json"]
         },
         {
@@ -230,6 +233,7 @@
           "step": "reduced",
           "why": "each API that lacks a kind of method builds with an empty handler and transport of it, and one module answers two versions",
           "swift-test": { "package": "integration/reduced", "targets": ["TwoVersionsTests"] },
+          "stops-when-silent": 60,
           "reads": ["integration/reduced"]
         },
         {
