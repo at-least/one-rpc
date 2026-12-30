@@ -410,12 +410,16 @@ private fun problemOfItsBracketsAndQuotes(json: String): String? {
     var isEscaped = false
     for (character in json) {
         when {
-            isEscaped -> isEscaped = false
+            isEscaped -> {
+                isEscaped = false
+            }
             isInString -> {
                 isEscaped = character == '\\'
                 isInString = character != '"'
             }
-            character in " \t\r\n" -> continue
+            character in " \t\r\n" -> {
+                continue
+            }
             character == '"' -> {
                 isNone = isNone || previous !in "{[,:"
                 isInString = true
@@ -999,9 +1003,10 @@ public sealed interface Credential {
             }
 
         private fun CompositeDecoder.decodeCase(index: Int): Credential =
-            when (index) {
-                0 -> Credential.google(decodeSerializableElement(descriptor, 0, serializer<GoogleLogin>()))
-                else -> Credential.apple(decodeSerializableElement(descriptor, 1, serializer<AppleLogin>()))
+            if (index == 0) {
+                Credential.google(decodeSerializableElement(descriptor, 0, serializer<GoogleLogin>()))
+            } else {
+                Credential.apple(decodeSerializableElement(descriptor, 1, serializer<AppleLogin>()))
             }
     }
 }

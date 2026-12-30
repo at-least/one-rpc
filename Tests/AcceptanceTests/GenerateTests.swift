@@ -2660,6 +2660,45 @@ struct GenerateTests {
     #expect(closed.contains("internal sealed interface Credential {"))
   }
 
+  /// A dispatch on two cases is an if, as detekt's UseIfInsteadOfWhen asks, and one on more a when.
+  @Test func anEnumOfTwoCasesIsReadByAnIfAndOneOfMoreByAWhen() throws {
+    let written = try generate(
+      withKotlin(),
+      schema: [
+        "A.swift": """
+        enum Two { case a(A), b(B) }
+        struct A {}
+        struct B {}
+        enum Three { case a(A), b(B), c(C) }
+        struct C {}
+        enum Put: SignedIn { struct Input { var two: Two; var three: Three }; struct Output {} }
+        """
+      ])
+    let kotlin = try #require(written[kotlinFile])
+    for want in [
+      """
+              private fun CompositeDecoder.decodeCase(index: Int): Two =
+                  if (index == 0) {
+                      Two.a(decodeSerializableElement(descriptor, 0, serializer<A>()))
+                  } else {
+                      Two.b(decodeSerializableElement(descriptor, 1, serializer<B>()))
+                  }
+
+      """,
+      """
+              private fun CompositeDecoder.decodeCase(index: Int): Three =
+                  when (index) {
+                      0 -> Three.a(decodeSerializableElement(descriptor, 0, serializer<A>()))
+                      1 -> Three.b(decodeSerializableElement(descriptor, 1, serializer<B>()))
+                      else -> Three.c(decodeSerializableElement(descriptor, 2, serializer<C>()))
+                  }
+
+      """,
+    ] {
+      #expect(kotlin.contains(want), "the Kotlin file has no\n\(want)in\n\(kotlin)")
+    }
+  }
+
   @Test(arguments: [
     "enum Put: SignedIn { struct Input { var either: Either }; struct Output {} }",
     "enum Put: SignedIn { struct Input {}; struct Output { var all: [Either] } }",

@@ -1780,12 +1780,16 @@ private fun problemOfItsBracketsAndQuotes(json: String): String? {
     var isEscaped = false
     for (character in json) {
         when {
-            isEscaped -> isEscaped = false
+            isEscaped -> {
+                isEscaped = false
+            }
             isInString -> {
                 isEscaped = character == '\\'
                 isInString = character != '"'
             }
-            character in " \t\r\n" -> continue
+            character in " \t\r\n" -> {
+                continue
+            }
             character == '"' -> {
                 isNone = isNone || previous !in "{[,:"
                 isInString = true

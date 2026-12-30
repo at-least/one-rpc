@@ -45,7 +45,7 @@ private class ValuesDecoder(private val values: Iterator<Any>) : AbstractDecoder
  */
 class AnotherFormatTest {
     private fun <T> written(value: T, serializer: KSerializer<T>): List<Any> =
-        ValuesEncoder().also { it.encodeSerializableValue(serializer, value) }.values
+        ValuesEncoder().apply { encodeSerializableValue(serializer, value) }.values
 
     private fun <T> read(values: List<Any>, serializer: KSerializer<T>): T =
         ValuesDecoder(values.iterator()).decodeSerializableValue(serializer)

@@ -222,7 +222,7 @@ private func declaration(of choice: Choice, visibility: String) -> String {
     "@Serializable(with = \(name).OneRPCCases::class)\n\(visibility) sealed interface \(name) {\n"
   var elements = ""
   var written = ""
-  var read = ""
+  var read: [String] = []
   for (index, held) in choice.cases.enumerated() {
     let own = "\(name).\(kotlinName(held.name))"
     let serializer = "serializer<\(held.structure)>()"
@@ -232,9 +232,23 @@ private func declaration(of choice: Choice, visibility: String) -> String {
     elements += "                element(\"\(held.name)\", \(serializer).descriptor)\n"
     written +=
       "                    is \(own) -> encodeSerializableElement(descriptor, \(index), \(serializer), value.value)\n"
-    let key = index == choice.cases.count - 1 ? "else" : "\(index)"
-    read +=
-      "                \(key) -> \(own)(decodeSerializableElement(descriptor, \(index), \(serializer)))\n"
+    read.append("\(own)(decodeSerializableElement(descriptor, \(index), \(serializer)))")
+  }
+  // The decoder's dispatch on the index of the case read: an if where there are two, which detekt's
+  // UseIfInsteadOfWhen asks for, and else a when whose last case is else.
+  let decoded: String
+  if read.count == 2 {
+    decoded =
+      "            if (index == 0) {\n"
+      + "                \(read[0])\n"
+      + "            } else {\n"
+      + "                \(read[1])\n"
+      + "            }"
+  } else {
+    let cases = read.enumerated().map { index, call in
+      "                \(index == read.count - 1 ? "else" : "\(index)") -> \(call)\n"
+    }
+    decoded = "            when (index) {\n" + cases.joined() + "            }"
   }
   return out + """
         /** An object of one key, its case's name; one with none of them or two is refused. */
@@ -272,8 +286,7 @@ private func declaration(of choice: Choice, visibility: String) -> String {
                 }
 
             private fun CompositeDecoder.decodeCase(index: Int): \(name) =
-                when (index) {
-    \(read)            }
+    \(decoded)
         }
     }
 
