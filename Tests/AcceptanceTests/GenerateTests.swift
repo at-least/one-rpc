@@ -2090,8 +2090,12 @@ struct GenerateTests {
       """
     let schema = reaching(["Link"]).merging(["A.swift": source]) { $1 }
     var config = withKotlin()
+    config.typeScript = TypeScript(folder: "web/src/")
     let written = try generate(config, schema: schema)
-    let (swift, kotlin) = (try #require(written[apiFile]), try #require(written[kotlinFile]))
+    let (swift, kotlin, typeScript) = (
+      try #require(written[apiFile]), try #require(written[kotlinFile]),
+      try #require(written[typeScriptFile])
+    )
     for want in [
       """
         /// The code a picture is known by.
@@ -2125,6 +2129,14 @@ struct GenerateTests {
       "val last: PictureCode? = null,\n", "val rows: List<List<PictureCode?>>? = null,\n",
     ] {
       #expect(kotlin.contains(want), "the Kotlin file has no \(want)")
+    }
+    for want in [
+      "/** The code a picture is known by. */\nexport type PictureCode = OneRPCText<\"PictureCode\">;\n",
+      "export function PictureCode(text: string): PictureCode {\n  return read.madeText(\"PictureCode\", text);\n}\n",
+      "  readonly code: PictureCode;\n  readonly others: readonly PictureCode[];\n  readonly last?: PictureCode | undefined;\n  readonly rows?: readonly (readonly (PictureCode | undefined)[])[] | undefined;\n",
+      "    code: read.field(fields, \"code\", read.textAs(PictureCode)),\n    others: read.field(fields, \"others\", read.list(read.textAs(PictureCode))),\n    last: read.optionalField(fields, \"last\", read.textAs(PictureCode)),\n    rows: read.optionalField(fields, \"rows\", read.list(read.list(read.optional(read.textAs(PictureCode))))),\n",
+    ] {
+      #expect(typeScript.contains(want), "the TypeScript file has no\n\(want)in\n\(typeScript)")
     }
     config.kotlin?.visibility = .internal
     let closed = try #require(try generate(config, schema: schema)[kotlinFile])
