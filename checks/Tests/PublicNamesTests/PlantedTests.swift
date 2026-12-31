@@ -409,24 +409,50 @@ private func differences(_ refused: [String], _ wanted: Set<String>) -> [String]
   #expect(refused.map { $0.prefix(while: { $0 != ":" }) } == ["\(files[0]), \(files[1])"])
 }
 
-/// A shape that is gone, what the refusal gives to write for it, code that uses it, each line of which tsc is to answer
-/// with the words, and declarations whose words tsc does not print there, or that refuse code which stays right.
-struct GoneShape: CustomTestStringConvertible, Sendable {
+/// What is gone from a TypeScript file as the tests of its uses read it: the lines that use it, each of which tsc is to
+/// answer with the words of the declaration that the refusal gives; lines it refuses with other words; and lines that
+/// stay right. A shape and a member are each one.
+private protocol WithUses {
+  var uses: [String] { get }
+  /// Lines that tsc refuses with other words than those of the declaration.
+  var refusedWithNoWords: [String] { get }
+  /// Lines that do not use what is gone, and compile as they did.
+  var stillRight: [String] { get }
+}
+
+/// A shape that is gone, what the refusal gives to write for it, and declarations whose words tsc does not print there, or
+/// that refuse code which stays right. A class is a shape whose given is two lines, a value's and a type's.
+struct GoneShape: WithUses, CustomTestStringConvertible, Sendable {
   let had: String
   let given: String
   let uses: [String]
-  /// Lines that tsc refuses with other words than those of the declaration.
   var refusedWithNoWords: [String] = []
-  /// Lines that do not use what is gone, and compile as they did.
   var stillRight: [String] = []
   /// Other declarations than the one given that are taken too, and whose words tsc prints of each use.
   var alsoTelling: [String] = []
+  /// Declarations that do not tell, each of the whole given. None where the shape is a class, whose rows are the two below.
   var untelling: [String] = []
   /// A class is a value and a type, and a row that declares both may tell of one alone: the refusal then gives the other's
   /// line of given and no more, as the one that tells stands. Here the value's does not tell, which is the first line.
   var untellingAsAValue: [String] = []
   /// The same where the type's does not tell, which is the last line.
   var untellingAsAType: [String] = []
+  var testDescription: String { had }
+}
+
+/// The same of a member, of a type or a class that is still there. A member is no class: its given is one line, and a
+/// declaration that stands in its place tells or not as a whole, so the rows of a class have no place here: the compiler
+/// refuses them, and a member that names no declaration that does not tell.
+struct GoneMember: WithUses, CustomTestStringConvertible, Sendable {
+  let had: String
+  let given: String
+  let uses: [String]
+  var refusedWithNoWords: [String] = []
+  var stillRight: [String] = []
+  /// Other declarations than the one given that are taken too, and whose words tsc prints of each use.
+  var alsoTelling: [String] = []
+  /// Declarations that do not tell, each of the whole given.
+  let untelling: [String]
   var testDescription: String { had }
 }
 
@@ -581,7 +607,7 @@ private let goneShapes = [
 
 /// The same of what stands in a type or a class that is still there.
 private let goneMembers = [
-  GoneShape(
+  GoneMember(
     had:
       "export interface Has { readonly gone: (text: string, nameOfTheWhole: string) => number; }",
     given: #"readonly gone: new (renamed: "write <the new name>") => never;"#,
@@ -593,7 +619,7 @@ private let goneMembers = [
       #"readonly gone: "write W";"#,
       #"readonly gone: (this: "write W", text: string) => never;"#,
     ]),
-  GoneShape(
+  GoneMember(
     had: "export type Send = (a: number) => string; export interface Has { gone?: Send; }",
     given: #"gone?: new (renamed: "write <the new name>") => never;"#,
     uses: [
@@ -607,7 +633,7 @@ private let goneMembers = [
       #"gone?: "write W";"#, #"gone: new (renamed: "write W") => never;"#,
       #"gone: "write W";"#, #"readonly gone: new (renamed: "write W") => never;"#,
     ]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { readonly gone?: Date; }",
     given: #"readonly gone?: new (renamed: "write <the new name>") => never;"#,
     uses: [
@@ -621,7 +647,7 @@ private let goneMembers = [
     untelling: [
       #"readonly gone: new (renamed: "write W") => never;"#, #"readonly gone?: "write W";"#,
     ]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { gone: number; }",
     given: #"gone: new (renamed: "write <the new name>") => never;"#,
     uses: [
@@ -631,7 +657,7 @@ private let goneMembers = [
       "export const b = (has: Has): void => { has.gone = 1; };",
     ],
     untelling: [#"gone: "write W";"#, #"readonly gone: new (renamed: "write W") => never;"#]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { readonly gone: string; }",
     given: #"readonly gone: new (renamed: "write <the new name>") => never;"#,
     uses: [
@@ -639,7 +665,7 @@ private let goneMembers = [
       "export const b = (has: Has): string => has.gone.toUpperCase();",
     ],
     untelling: [#"readonly gone: "write W";"#]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { readonly gone: readonly string[]; }",
     given: #"readonly gone: new (renamed: "write <the new name>") => never;"#,
     uses: [
@@ -648,7 +674,7 @@ private let goneMembers = [
       "export const c = (has: Has): void => { for (const one of has.gone) console.log(one); };",
     ],
     untelling: [#"readonly gone: "write W";"#, #"readonly gone: readonly ["write W"];"#]),
-  GoneShape(
+  GoneMember(
     had: "export class Has { gone?: number; }",
     given: #"declare gone?: new (renamed: "write <the new name>") => never;"#,
     uses: [
@@ -658,7 +684,7 @@ private let goneMembers = [
     ],
     stillRight: ["export const d: Has = {};"],
     untelling: [#"declare gone: new (renamed: "write W") => never;"#]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { gone?(a: number): string; }",
     given:
       #"gone?(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#,
@@ -673,7 +699,7 @@ private let goneMembers = [
       #"gone?(this: "write W", a: number): never;"#,
       #"gone(this: "write W", a: number): new (renamed: "write W") => never;"#,
     ]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { gone?<T>(a: number): T; }",
     given:
       #"gone?<T>(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#,
@@ -687,7 +713,7 @@ private let goneMembers = [
       #"gone?<_T>(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#
     ],
     untelling: [#"gone?<_T>(this: "write W", a: number): never;"#]),
-  GoneShape(
+  GoneMember(
     had: "export interface Has { gone(a: number): string; }",
     given:
       #"gone(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never;"#,
@@ -699,7 +725,7 @@ private let goneMembers = [
     untelling: [
       #"gone(this: "write W", a: number): never;"#
     ]),
-  GoneShape(
+  GoneMember(
     had: "export class Has { gone?(a: number): string; }",
     given:
       #"gone?(this: "write <the new call>", a: number): new (renamed: "write <the new call>") => never { throw new Error("no call of it compiles"); }"#,
@@ -708,7 +734,7 @@ private let goneMembers = [
     untelling: [
       #"gone(this: "write W", a: number): new (renamed: "write W") => never { throw new Error("W"); }"#
     ]),
-  GoneShape(
+  GoneMember(
     had: "export class Has { gone<T extends string>(a: T): T { return a; } }",
     given:
       #"gone<T extends string>(this: "write <the new call>", a: T): new (renamed: "write <the new call>") => never { throw new Error("no call of it compiles"); }"#,
@@ -720,12 +746,12 @@ private let goneMembers = [
       #"declare readonly gone: "write W";"#,
       #"gone(this: "write W", a: string): never { throw new Error(a); }"#,
     ]),
-  GoneShape(
+  GoneMember(
     had: "export class Has { static readonly gone: number = 1; }",
     given: #"declare static readonly gone: new (renamed: "write <the new name>") => never;"#,
     uses: ["export const a = (): string => Has.gone.toFixed();"],
     untelling: [#"declare readonly gone: "write W";"#]),
-  GoneShape(
+  GoneMember(
     had: "export class Has { constructor(a: number, b?: string) { console.log(a, b); } }",
     given:
       #"constructor(renamed: "write <the new call>", b?: string) { throw new Error("no call of it compiles"); }"#,
@@ -742,13 +768,14 @@ private func given(by refusals: [String]) -> String {
     .joined(separator: "\n")
 }
 
-/// The uses of the shape that tsc, given the declarations, does not answer as the shape says, and what it says of them and of
+/// The uses of what is gone that tsc, given the declarations, does not answer as it says, and what it says of them and of
 /// the declarations.
-private func unanswered(_ shape: GoneShape, where declarations: String, words: String) async
+private func unanswered<Some: WithUses>(_ gone: Some, where declarations: String, words: String)
+  async
   -> [String]
 {
   let first = declarations.split(separator: "\n").count + 1
-  let uses = shape.uses + shape.refusedWithNoWords + shape.stillRight
+  let uses = gone.uses + gone.refusedWithNoWords + gone.stillRight
   var answer = ""
   do {
     _ = try await refusals(
@@ -759,8 +786,8 @@ private func unanswered(_ shape: GoneShape, where declarations: String, words: S
   let atLine = { (line: Int) in said.filter { $0.hasPrefix("\(line),") } }
   return (1..<first).flatMap(atLine).map { "of a declaration: \($0)" }
     + zip(first..., uses).filter { line, use in
-      if shape.stillRight.contains(use) { return !atLine(line).isEmpty }
-      if shape.refusedWithNoWords.contains(use) { return atLine(line).isEmpty }
+      if gone.stillRight.contains(use) { return !atLine(line).isEmpty }
+      if gone.refusedWithNoWords.contains(use) { return atLine(line).isEmpty }
       return !atLine(line).contains { $0.contains(words) }
     }
     .map { line, use in "\(use) was answered: \(atLine(line).joined())" }
@@ -778,6 +805,15 @@ func whatTheRefusalGivesForAShapeOfTypeScriptsHasTscPrintItsWords(shape: GoneSha
     #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + one) == [], "\(one)")
   }
   let lines = shape.given.split(separator: "\n").map(String.init)
+  // the rows of a class are for a class alone, whose given is two lines
+  if lines.count != 2 {
+    #expect(shape.untellingAsAValue.isEmpty, "\(shape.had)")
+    #expect(shape.untellingAsAType.isEmpty, "\(shape.had)")
+  }
+  // and a shape has a declaration that does not tell
+  let untelling =
+    shape.untelling.count + shape.untellingAsAValue.count + shape.untellingAsAType.count
+  #expect(untelling > 0, "\(shape.had) names no declaration that does not tell")
   for (rows, asked) in [
     (shape.untelling, shape.given), (shape.untellingAsAValue, lines[0]),
     (shape.untellingAsAType, lines[lines.count - 1]),
@@ -791,7 +827,7 @@ func whatTheRefusalGivesForAShapeOfTypeScriptsHasTscPrintItsWords(shape: GoneSha
 }
 
 @Test(arguments: goneMembers)
-func whatTheRefusalGivesForAMemberOfTypeScriptsHasTscPrintItsWords(shape: GoneShape) async throws {
+func whatTheRefusalGivesForAMemberOfTypeScriptsHasTscPrintItsWords(shape: GoneMember) async throws {
   let start = try #require(shape.had.range(of: " Has {")).upperBound
   let holding = { (member: String) in "\(shape.had[..<start]) \(member) }" }
   let given = given(by: try await refusals("a.ts", last: shape.had, now: holding("")))
