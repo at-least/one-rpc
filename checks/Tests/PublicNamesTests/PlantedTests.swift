@@ -374,6 +374,22 @@ private func differences(_ refused: [String], _ wanted: Set<String>) -> [String]
   }
 }
 
+/// A declaration that the file does not export, and a member keyed by a symbol, are no names of a project's code, so a
+/// change of either is no name gone. Each TypeScript file holds one, the mark of a text type.
+@Test func aDeclarationThatTheFileDoesNotExportIsNoPublicNameOfTypeScript() async throws {
+  let last = """
+    declare const oneRPCText: unique symbol;
+    export type OneRPCText<N extends string> = string & { readonly [oneRPCText]: N };
+
+    """
+  let now = """
+    declare const oneRPCBrand: unique symbol;
+    export type OneRPCText<N extends string> = string & { readonly [oneRPCBrand]: N };
+
+    """
+  #expect(try await refusals("a.ts", last: last, now: now) == [])
+}
+
 @Test func aNameThatSeveralFilesLostIsOneRefusal() async throws {
   let files = ["A/API.generated.swift", "B/API.generated.swift"]
   let folder = FileManager.default.temporaryDirectory

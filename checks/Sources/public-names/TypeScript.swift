@@ -1,5 +1,7 @@
 /// The declarations of a .d.ts that tsc wrote, which has each on a line of its own, and a line that ends in { before those
-/// that stand in it. A type and a value of one name are two, as a project's code names either: so a class is both.
+/// that stand in it. A type and a value of one name are two, as a project's code names either: so a class is both. A
+/// declaration that the file does not export, and a member keyed by a symbol, are no names of a project's code, and are
+/// not read.
 func typeScriptDeclarations(_ text: String) -> [Declaration] {
   var found: [Declaration] = []
   var scope: [String] = []
@@ -17,6 +19,10 @@ func typeScriptDeclarations(_ text: String) -> [Declaration] {
     else { continue }
     let kind = read.1 == "interface" ? "type" : read.1
     let own = kind == nil || kind == "class" ? String(read.2) : "\(kind ?? "") \(read.2)"
+    // a declaration the file does not export is no name of a project's code, nor is a member keyed by a symbol
+    guard !scope.isEmpty || line.hasPrefix("export "),
+      read.2.wholeMatch(of: #/\[[A-Za-z_$][\w$]*\]/#) == nil
+    else { continue }
     let isScope = line.hasSuffix("{")
     let written = (isScope ? line.dropLast() : line.last == ";" ? line.dropLast() : line)
       .trimmingPrefix("export ").trimmingPrefix("declare ")
