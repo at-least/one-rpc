@@ -323,7 +323,7 @@ test("aTextTypeIsItsPlainText", () => {
   assert.equal(names[frame.picture], 1);
   assert.equal(byCode[frame.picture], 2);
   assert.equal(`/pictures/${frame.picture}`, "/pictures/p 筆記");
-  assert.ok(frame.picture === "p 筆記");
+  assert.ok(frame.picture === "p 筆記", frame.picture);
   assert.equal(frame.picture.length, 4);
   for (const [wrong, found] of [["5", "a number"], ["null", "null"], ["{}", "an object"]] as const) {
     assert.throws(() => OneRPCJson.Frame.read(json.replace("\"p 筆記\"", wrong), "the text"), {
