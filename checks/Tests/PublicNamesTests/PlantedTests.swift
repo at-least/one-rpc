@@ -432,10 +432,9 @@ struct GoneShape: WithUses, CustomTestStringConvertible, Sendable {
   var alsoTelling: [String] = []
   /// Declarations that do not tell, each of the whole given. None where the shape is a class, whose rows are the two below.
   var untelling: [String] = []
-  /// A class is a value and a type, and a row that declares both may tell of one alone: the refusal then gives the other's
-  /// line of given and no more, as the one that tells stands. Here the value's does not tell, which is the first line.
+  /// Declarations that tell of a class as a type and not as a value: the refusal gives the value's line.
   var untellingAsAValue: [String] = []
-  /// The same where the type's does not tell, which is the last line.
+  /// Declarations that tell of a class as a value and not as a type: the refusal gives the type's line.
   var untellingAsAType: [String] = []
   var testDescription: String { had }
 }
