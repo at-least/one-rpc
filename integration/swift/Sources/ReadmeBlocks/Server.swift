@@ -16,15 +16,20 @@ struct Received {
 
 struct Settings: Decodable {}
 
-private func keep(_ note: API.Note, of identity: UserID) async -> Bool { true }
-private func google(_ idToken: String) async throws(Refused) {
-  guard idToken == "Google's token" else { throw .notSignedIn }
+/// Kept at once, but for the note that is "slow", which waits until its task is cancelled or a minute is over.
+private func keep(_ note: API.Note, of identity: UserID) async throws(CancellationError) -> Bool {
+  guard note.id == "slow" else { return note.id != "gone" }
+  do { try await Task.sleep(for: .seconds(60)) } catch { throw CancellationError() }
+  return true
 }
-private func apple(_ idToken: String, _ authorizationCode: String) async throws(Refused) {
-  guard idToken == "Apple's token", authorizationCode == "code" else { throw .notSignedIn }
+private func google(_ idToken: String) async throws(OneRPCHandlerError<Refused>) {
+  guard idToken == "Google's token" else { throw .failed(.notSignedIn) }
 }
-private func userID(of received: Received) async throws(Refused) -> UserID {
-  guard let user = received.user else { throw .notSignedIn }
+private func apple(_ idToken: String, _ code: String) async throws(OneRPCHandlerError<Refused>) {
+  guard idToken == "Apple's token", code == "code" else { throw .failed(.notSignedIn) }
+}
+private func userID(of received: Received) async throws(OneRPCHandlerError<Refused>) -> UserID {
+  guard let user = received.user else { throw .failed(.notSignedIn) }
   return user
 }
 private func log(_ outcome: OneRPCAnswer<Refused>.Outcome, caller: UserID?) {}
@@ -56,36 +61,47 @@ enum Refused: OneRPCFailure {
     case .wrongVerb: API.ErrorBody(code: "wrongVerb", message: "")
     case .unreadableInput: API.ErrorBody(code: "unreadableInput", message: "")
     case .unwritableOutput: API.ErrorBody(code: "serverFault", message: "")
+    case .cancelled: API.ErrorBody(code: "cancelled", message: "")
     }
   }
 }
 
 struct SignedIn: OneRPCSignedInHandler {
-  func putNote(_ input: API.PutNote.Input, as identity: UserID) async throws(Refused)
-    -> API.PutNote.Output
+  func putNote(_ input: API.PutNote.Input, as identity: UserID)
+    async throws(OneRPCHandlerError<Refused>) -> API.PutNote.Output
   {
-    guard await keep(input.note, of: identity) else { throw .noSuchNote(id: input.note.id) }
+    let isKept: Bool
+    do throws(CancellationError) {
+      isKept = try await keep(input.note, of: identity)
+    } catch {
+      throw .cancelled
+    }
+    guard isKept else { throw .failed(.noSuchNote(id: input.note.id)) }
     return API.PutNote.Output(note: input.note)
   }
 }
 
 /// The functions of the schema's other signed-in methods, which README.md's handler leaves out.
 extension SignedIn {
-  func link(_ input: API.Link.Input, as identity: UserID) async throws(Refused) -> API.Link.Output {
+  func link(_ input: API.Link.Input, as identity: UserID) async throws(OneRPCHandlerError<Refused>)
+    -> API.Link.Output
+  {
     API.Link.Output(linked: [input.provider])
   }
 
-  func addPicture(_ input: API.AddPicture.Input, as identity: UserID) async throws(Refused)
-    -> API.AddPicture.Output
+  func addPicture(_ input: API.AddPicture.Input, as identity: UserID)
+    async throws(OneRPCHandlerError<Refused>) -> API.AddPicture.Output
   {
     API.AddPicture.Output(pictures: [input.picture])
   }
 }
 
 struct SignedOut: OneRPCSignedOutHandler {
-  func listNotes() async throws(Refused) -> API.ListNotes.Output { API.ListNotes.Output(notes: []) }
+  func listNotes() async throws(OneRPCHandlerError<Refused>) -> API.ListNotes.Output {
+    API.ListNotes.Output(notes: [])
+  }
 
-  func signIn(_ input: API.SignIn.Input) async throws(Refused) {
+  func signIn(_ input: API.SignIn.Input) async throws(OneRPCHandlerError<Refused>) {
     switch input.credential {
     case .google(let login): try await google(login.idToken)
     case .apple(let login): try await apple(login.idToken, login.authorizationCode)
@@ -103,7 +119,7 @@ func answered(_ received: Received) async -> OneRPCResponse {
   let answer = await oneRPCAnswer(
     verb: received.verb, path: received.path, body: received.body, signedOut: SignedOut(),
     signedIn: SignedIn()
-  ) { call throws(Refused) in
+  ) { call throws(OneRPCHandlerError<Refused>) in
     let id = try await userID(of: received)
     caller = id
     return await Log.$caller.withValue(id) { await call(id) }

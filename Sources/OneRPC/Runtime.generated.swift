@@ -1147,7 +1147,7 @@ extension KeyedEncodingContainer {
 
 /// Sources/Runtime/Server/Runtime.swift, after its imports.
 let serverRuntime = #"""
-/// A request oneRPCAnswer answers itself, with neither a handler's output nor what one threw, and why.
+/// A request oneRPCAnswer answers itself, with neither a handler's output nor a Failure, and why.
 public enum OneRPCUnanswered: Hashable, Sendable {
   /// The API has no method at this path, which is as it was sent: a server that compares it, or counts by it in a
   /// Dictionary, first asks OneRPCWire.whyCostly(text:) of it.
@@ -1160,6 +1160,9 @@ public enum OneRPCUnanswered: Hashable, Sendable {
   /// The handler's output is one JSON cannot hold (a Double that is no number, a time outside the years -9999 to 9999) or
   /// one that OneRPCWire.json(of:nameOfTheWhole:) refuses as nested too deep: the server's fault.
   case unwritableOutput(method: String, why: OneRPCMisfit)
+  /// The method's handler or signedInCall threw OneRPCHandlerError.cancelled. oneRPCAnswer never looks itself whether the
+  /// call's task is cancelled: a handler that gives its output all the same is answered with it.
+  case cancelled(method: String)
 
   /// The status oneRPCAnswer answers it with.
   public var status: Int {
@@ -1168,11 +1171,25 @@ public enum OneRPCUnanswered: Hashable, Sendable {
     case .wrongVerb: 405
     case .unreadableInput: 400
     case .unwritableOutput: 500
+    case .cancelled: 503
     }
   }
 }
 
-/// What a handler throws: the response the caller is answered with in place of the method's output.
+/// What a handler or signedInCall throws: a Failure of the server's own, or that the call's task was cancelled.
+public enum OneRPCHandlerError<Failure: OneRPCFailure>: Error {
+  /// The response the caller is answered with in place of the method's output.
+  case failed(Failure)
+  /// The call's task was cancelled, as a CancellationError that the handler caught or Task.isCancelled says: answered as
+  /// OneRPCUnanswered.cancelled.
+  case cancelled
+}
+
+extension OneRPCHandlerError: Equatable where Failure: Equatable {}
+extension OneRPCHandlerError: Hashable where Failure: Hashable {}
+
+/// A server's own failure, which a handler throws as OneRPCHandlerError.failed: the response the caller is answered with
+/// in place of the method's output.
 public protocol OneRPCFailure: Error {
   /// The status of its response, which has the error body. A failure that gives one with no error body is answered 500: 200,
   /// which is an output's alone, 1xx, 204, 205 and 304, which HTTP gives no body, and a number that is no status, below 100
@@ -1236,7 +1253,7 @@ public struct OneRPCAnswer<Failure: OneRPCFailure>: Sendable {
   public enum Outcome: Sendable {
     /// The handler's output of this method, answered 200.
     case output(method: String)
-    /// What the method's handler or signedInCall threw, answered 500 when its status is one with no error body.
+    /// The Failure that the method's handler or signedInCall threw, answered 500 when its status is one with no error body.
     case failed(method: String, Failure)
     /// A request oneRPCAnswer answered itself.
     case unanswered(OneRPCUnanswered)
@@ -1249,6 +1266,14 @@ extension OneRPCAnswer.Outcome: Equatable where Failure: Equatable {}
 private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
   case unanswered(OneRPCUnanswered)
   case failed(method: String, Failure)
+
+  /// What a handler or signedInCall threw.
+  init(_ thrown: OneRPCHandlerError<Failure>, of method: String) {
+    switch thrown {
+    case .failed(let failure): self = .failed(method: method, failure)
+    case .cancelled: self = .unanswered(.cancelled(method: method))
+    }
+  }
 
   var answer: OneRPCAnswer<Failure> {
     let written: (response: OneRPCResponse, unwritableErrorBody: OneRPCMisfit?)
@@ -1277,7 +1302,7 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
   /// A Get's answer: what its handler gives.
   nonisolated(nonsending) static func answer<Output: Encodable & Sendable>(
     _ method: String, sent verb: String,
-    handler: nonisolated(nonsending) () async throws(Failure) -> Output
+    handler: nonisolated(nonsending) () async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     try allow(.get, sent: verb, to: method)
     return try await handled(method, by: handler)
@@ -1288,11 +1313,13 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
     Input: Decodable & Sendable, Output: Encodable & Sendable
   >(
     _ method: String, sent verb: String, _ body: Data,
-    handler: nonisolated(nonsending) (Input) async throws(Failure) -> Output
+    handler: nonisolated(nonsending) (Input) async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     try allow(.post, sent: verb, to: method)
     let input: Input = try Self.input(body, of: method)
-    return try await handled(method) { () throws(Failure) in try await handler(input) }
+    return try await handled(method) { () throws(OneRPCHandlerError<Failure>) in
+      try await handler(input)
+    }
   }
 
   /// A signed-in POST's: signedInCall stands around the reading of the body, the handler and the writing of
@@ -1302,15 +1329,16 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
   >(
     _ method: String, sent verb: String, _ body: Data,
     _ signedInCall: (_ call: @Sendable (Identity) async -> OneRPCAnswer<Failure>)
-      async throws(Failure) -> OneRPCAnswer<Failure>,
-    handler: @escaping @Sendable (Input, Identity) async throws(Failure) -> Output
+      async throws(OneRPCHandlerError<Failure>) -> OneRPCAnswer<Failure>,
+    handler:
+      @escaping @Sendable (Input, Identity) async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     try allow(.post, sent: verb, to: method)
-    do throws(Failure) {
+    do throws(OneRPCHandlerError<Failure>) {
       return try await signedInCall { caller in
         do throws(Self) {
           let input: Input = try Self.input(body, of: method)
-          return try await handled(method) { () throws(Failure) in
+          return try await handled(method) { () throws(OneRPCHandlerError<Failure>) in
             try await handler(input, caller)
           }
         } catch {
@@ -1318,18 +1346,18 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
         }
       }
     } catch {
-      throw .failed(method: method, error)
+      throw Self(error, of: method)
     }
   }
 
   /// What each of the three ends in: the handler run, and its output written.
   private nonisolated(nonsending) static func handled<Output: Encodable & Sendable>(
     _ method: String,
-    by handler: nonisolated(nonsending) () async throws(Failure) -> Output
+    by handler: nonisolated(nonsending) () async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     let output: Output
-    do throws(Failure) { output = try await handler() } catch {
-      throw .failed(method: method, error)
+    do throws(OneRPCHandlerError<Failure>) { output = try await handler() } catch {
+      throw Self(error, of: method)
     }
     let response = OneRPCResponse(status: 200, body: try Self.output(output, of: method))
     return OneRPCAnswer(

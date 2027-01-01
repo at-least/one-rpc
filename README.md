@@ -77,7 +77,7 @@ import PackageDescription
 let package = Package(
   name: "server",
   platforms: [.macOS(.v15)],
-  dependencies: [.package(url: "https://github.com/at-least/one-rpc.git", .upToNextMinor(from: "0.30.0"))],
+  dependencies: [.package(url: "https://github.com/at-least/one-rpc.git", .upToNextMinor(from: "0.31.0"))],
   targets: [
     .target(name: "API"),
     .target(name: "APIServer", dependencies: ["API"]),
@@ -440,7 +440,7 @@ when (provider) {
 
 - A `switch` needs a `default` and a `when` an `else`, which a value this build does not know takes.
 - `oneRPCAnswer` gives a handler an input's value the server does not know as it came, so the handler's `default` throws
-  its own `Failure`.
+  its own `Failure`, in `.failed`.
 - An enum of the app's or the server's own is turned into the generated type by a `switch` over its cases with no
   `default` (in Kotlin, by a constant each entry holds): a case missed, or a constant the schema dropped, does not
   compile. `Provider(rawValue:)` compiles with any string; it is for a string from outside the code, a database's.
@@ -1060,15 +1060,15 @@ export async function keep(note: Note, token: string): Promise<string> {
 
 ## Server
 
-The server's file holds `oneRPCAnswer`, `OneRPCAnswer`, `OneRPCFailure`, `OneRPCUnanswered` and the two handler
-protocols. It imports Foundation and the `module` alone. The server writes three things: a failure type, the handlers,
-and the call of `oneRPCAnswer`.
+The server's file holds `oneRPCAnswer`, `OneRPCAnswer`, `OneRPCFailure`, `OneRPCHandlerError`, `OneRPCUnanswered` and
+the two handler protocols. It imports Foundation and the `module` alone. The server writes three things: a failure type,
+the handlers, and the call of `oneRPCAnswer`.
 
 ### The failure
 
-The server chooses one error type, `Failure`, for both handler protocols and for the `signedInCall` closure. It is a
+The server chooses one failure type, `Failure`, for both handler protocols and for the `signedInCall` closure. It is a
 `OneRPCFailure`: it gives the `status` and the `body`, the schema's error body, of the response it is answered as, and
-the body of a request `oneRPCAnswer` answers itself.
+the body of a request `oneRPCAnswer` answers itself, a cancelled one among them.
 
 ```swift
 enum Refused: OneRPCFailure {
@@ -1098,6 +1098,7 @@ enum Refused: OneRPCFailure {
     case .wrongVerb: API.ErrorBody(code: "wrongVerb", message: "")
     case .unreadableInput: API.ErrorBody(code: "unreadableInput", message: "")
     case .unwritableOutput: API.ErrorBody(code: "serverFault", message: "")
+    case .cancelled: API.ErrorBody(code: "cancelled", message: "")
     }
   }
 }
@@ -1114,15 +1115,28 @@ one's functions also take who calls, a type the server chooses as `Identity`.
 
 ```swift
 struct SignedIn: OneRPCSignedInHandler {
-  func putNote(_ input: API.PutNote.Input, as identity: UserID) async throws(Refused)
-    -> API.PutNote.Output
+  func putNote(_ input: API.PutNote.Input, as identity: UserID)
+    async throws(OneRPCHandlerError<Refused>) -> API.PutNote.Output
   {
-    guard await keep(input.note, of: identity) else { throw .noSuchNote(id: input.note.id) }
+    let isKept: Bool
+    do throws(CancellationError) {
+      isKept = try await keep(input.note, of: identity)
+    } catch {
+      throw .cancelled
+    }
+    guard isKept else { throw .failed(.noSuchNote(id: input.note.id)) }
     return API.PutNote.Output(note: input.note)
   }
 }
 ```
 
+- A function throws an `OneRPCHandlerError<Failure>`: `.failed` with the server's own failure, or `.cancelled` where it
+  gave its work up as the call's task was cancelled, as where it catches a `CancellationError`. So a cancelled call
+  needs no case of `Failure`, and the `outcome` tells it from one the server failed.
+- A handler says itself that it was cancelled: `oneRPCAnswer` does not ask whether the task is, so one that returns all
+  the same is answered 200 with its output.
+- A function that the handlers and the closure of `oneRPCAnswer` share throws the same type,
+  `throws(OneRPCHandlerError<Refused>)`, so that `try await` passes on what it throws.
 - A method whose `Input` has no field has a function that takes no input (a signed-in one, who calls alone: `func
   signOut(as identity: Identity)`), and one whose `Output` has no field has a function that returns nothing.
 - An API with no method of one kind has that protocol all the same, empty, and the server's handler of it names its
@@ -1131,7 +1145,8 @@ struct SignedIn: OneRPCSignedInHandler {
   has.
 - A handler gets no input with a value the caller did not send: a missing or null key of a field that is no `T?` is
   `.unreadableInput`, its `why` `the body: id: missing` or `the body: id: expected a string, found null`. What the value
-  may be (a name that is not `""`) the handler checks, and throws its own `Failure` naming the field.
+  may be (a name that is not `""`) the handler checks, and throws its own `Failure`, in `.failed`,
+  naming the field.
 
 ### The call of oneRPCAnswer
 
@@ -1155,7 +1170,7 @@ var caller: UserID?
 let answer = await oneRPCAnswer(
   verb: received.verb, path: received.path, body: received.body, signedOut: SignedOut(),
   signedIn: SignedIn()
-) { call throws(Refused) in
+) { call throws(OneRPCHandlerError<Refused>) in
   let id = try await userID(of: received)
   caller = id
   return await Log.$caller.withValue(id) { await call(id) }
@@ -1168,15 +1183,15 @@ log(answer.outcome, caller: caller)
   return.
 - `call` reads the input, runs the handler and writes the output, so what the closure sets around it (a task-local the
   log reads) holds for all three.
-- The closure names its error type, `call throws(Refused) in`, even one that throws nothing: the compiler refuses it
-  without.
+- The closure names its error type, `call throws(OneRPCHandlerError<Refused>) in`, even one that throws nothing: the
+  compiler refuses it without.
 - `oneRPCAnswer` starts no task of its own, and runs on the caller's actor, so the closure may read what that actor
   holds, and set a variable of the function around it.
 - The task-local is for the lines logged during the call and ends with it. The request's own line is logged after
   `oneRPCAnswer`, with `caller`: who called for a signed-in call, its input refused or not, and nil for a signed-out
   one, one nobody is signed in for and a request no method answers.
 - A server that logs neither writes the closure
-  `{ call throws(Refused) in await call(try await userID(of: received)) }`.
+  `{ call throws(OneRPCHandlerError<Refused>) in await call(try await userID(of: received)) }`.
 
 ### Texts a stranger sent
 
@@ -1327,11 +1342,12 @@ and body of a `OneRPCResponse`, as they are, and logs its `outcome`, what the re
 | `outcome` | When | Status | Body |
 | --- | --- | --- | --- |
 | `.output(method:)` | the handler returned | 200 | the output as JSON, `{}` for a method with no output |
-| `.failed(method:_:)` | the handler or the closure threw | the failure's `status`; 500 for one that gives a status with no error body: 200, which is an output's alone, 1xx, 204, 205 or 304, which HTTP gives no body, or a number below 100 or above 599 | the failure's `body` |
+| `.failed(method:_:)` | the handler or the closure threw `.failed` | the failure's `status`; 500 for one that gives a status with no error body: 200, which is an output's alone, 1xx, 204, 205 or 304, which HTTP gives no body, or a number below 100 or above 599 | the failure's `body` |
 | `.unanswered(.noSuchMethod)` | the path is not `/`, `API.pathPrefix` and a method's name letter for letter, whatever its verb | 404 | `Failure.body(of:)` |
 | `.unanswered(.wrongVerb)` | a method is sent with any verb but its own, a `HEAD` and an `OPTIONS` too | 405 | `Failure.body(of:)` |
 | `.unanswered(.unreadableInput)` | the body is not the method's input, or for a method with no input no JSON object; or it has a known value with more than 30 combining marks in a row, or `OneRPCWire.read` refuses it before it decodes it ([Texts a stranger sent](#texts-a-stranger-sent)) | 400 | `Failure.body(of:)` |
 | `.unanswered(.unwritableOutput)` | the output is one JSON cannot hold: a `Double` that is no number, or a time outside the years -9999 to 9999; or it nests too deep | 500 | `Failure.body(of:)` |
+| `.unanswered(.cancelled)` | the handler or the closure threw `.cancelled` | 503 | `Failure.body(of:)` |
 
 - A method's path is `API.PutNote.path`, `v1/PutNote`, for a server that treats one method apart before it reads the
   body (a larger bound, a compressed body): it compares the bytes of the request's path,

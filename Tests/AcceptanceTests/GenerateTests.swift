@@ -279,14 +279,19 @@ struct GenerateTests {
         isolation: isolated (any Actor)? = #isolation,
         signedInCall:
       """
+    let whatAMethodThrows = """
+      /// What a method throws in OneRPCHandlerError.failed: a OneRPCFailure, answered as its status and body. A method whose
+        /// task was cancelled throws OneRPCHandlerError.cancelled, answered as OneRPCUnanswered.cancelled.
+
+      """
     for (schema, empty) in [
       (
         signedIn,
-        "public protocol OneRPCSignedOutHandler: Sendable {\n  /// What a method throws: a OneRPCFailure, answered as its status and body.\n  associatedtype Failure: OneRPCFailure\n}\n"
+        "public protocol OneRPCSignedOutHandler: Sendable {\n  \(whatAMethodThrows)  associatedtype Failure: OneRPCFailure\n}\n"
       ),
       (
         signedOut,
-        "  associatedtype Identity: Sendable\n  /// What a method throws: a OneRPCFailure, answered as its status and body.\n  associatedtype Failure: OneRPCFailure\n}\n"
+        "  associatedtype Identity: Sendable\n  \(whatAMethodThrows)  associatedtype Failure: OneRPCFailure\n}\n"
       ),
     ] {
       let server = try #require(try generate(config, schema: ["A.swift": schema])[serverFile])
@@ -295,6 +300,15 @@ struct GenerateTests {
       #expect(
         server.contains(oneRPCAnswer),
         "the server's file of \(schema) has no\n\(oneRPCAnswer)in\n\(server)")
+      // one that holds nothing would stand there for no function of 0.30.0
+      let (given, left) =
+        schema == signedIn
+        ? ("OneRPCSignedInHandler", "OneRPCSignedOutHandler")
+        : ("OneRPCSignedOutHandler", "OneRPCSignedInHandler")
+      #expect(
+        server.contains("extension \(given) {\n  @available(*, unavailable, message: "),
+        "the server's file is\n\(server)")
+      #expect(!server.contains("extension \(left) "), "the server's file is\n\(server)")
     }
   }
 
@@ -416,39 +430,39 @@ struct GenerateTests {
     ]
     let server = [
       """
-        func ping() async throws(Failure)
-        func wake() async throws(Failure)
+        func ping() async throws(OneRPCHandlerError<Failure>)
+        func wake() async throws(OneRPCHandlerError<Failure>)
       }
 
       """,
       """
-        func put(_ input: API.Put.Input, as identity: Identity) async throws(Failure) -> API.Put.Output
-        func drop(_ input: API.Drop.Input, as identity: Identity) async throws(Failure)
-        func next(as identity: Identity) async throws(Failure) -> API.Next.Output
+        func put(_ input: API.Put.Input, as identity: Identity) async throws(OneRPCHandlerError<Failure>) -> API.Put.Output
+        func drop(_ input: API.Drop.Input, as identity: Identity) async throws(OneRPCHandlerError<Failure>)
+        func next(as identity: Identity) async throws(OneRPCHandlerError<Failure>) -> API.Next.Output
       }
 
       """,
       """
           case "Drop":
             return try await Failed.answer("Drop", sent: verb, body, signedInCall) {
-              (input: API.Drop.Input, caller: SignedIn.Identity) throws(SignedIn.Failure) -> OneRPCNoOutput in
+              (input: API.Drop.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> OneRPCNoOutput in
               try await signedIn.drop(input, as: caller)
               return OneRPCNoOutput()
             }
           case "Next":
             return try await Failed.answer("Next", sent: verb, body, signedInCall) {
-              (_: OneRPCWire.Nothing, caller: SignedIn.Identity) throws(SignedIn.Failure) -> API.Next.Output in
+              (_: OneRPCWire.Nothing, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Next.Output in
               try await signedIn.next(as: caller)
             }
           case "Ping":
             return try await Failed.answer("Ping", sent: verb, body) {
-              (_: OneRPCWire.Nothing) throws(SignedOut.Failure) -> OneRPCNoOutput in
+              (_: OneRPCWire.Nothing) async throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
               try await signedOut.ping()
               return OneRPCNoOutput()
             }
           case "Wake":
             return try await Failed.answer("Wake", sent: verb) {
-              () throws(SignedOut.Failure) -> OneRPCNoOutput in
+              () async throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
               try await signedOut.wake()
               return OneRPCNoOutput()
             }
@@ -477,12 +491,12 @@ struct GenerateTests {
       config, schema: ["A.swift": "enum Put: SignedIn \(heldTypes)"])
     let server = try #require(written[serverFile])
     for want in [
-      "signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(SignedIn.Failure) -> OneRPCAnswer<SignedIn.Failure>\n",
+      "signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(OneRPCHandlerError<SignedIn.Failure>) -> OneRPCAnswer<SignedIn.Failure>\n",
       "  fileprivate init(response: OneRPCResponse, outcome: Outcome, unwritableErrorBody: OneRPCMisfit?) {\n",
       """
           case "Put":
             return try await Failed.answer("Put", sent: verb, body, signedInCall) {
-              (input: API.Put.Input, caller: SignedIn.Identity) throws(SignedIn.Failure) -> API.Put.Output in
+              (input: API.Put.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Put.Output in
               try await signedIn.put(input, as: caller)
             }
 
@@ -938,8 +952,8 @@ struct GenerateTests {
     #expect(inKotlin.compactMap(\.self).count == 4, "the Kotlin file is\n\(kotlin)")
     #expect(inKotlin.compactMap(\.self) == inKotlin.compactMap(\.self).sorted())
     for want in [
-      "  func mid_2() async throws(Failure) -> API.Mid_2.Output\n  func zed(_ input: API.Zed.Input) async throws(Failure) -> API.Zed.Output\n}",
-      "  func alpha(_ input: API.Alpha.Input, as identity: Identity) async throws(Failure) -> API.Alpha.Output\n}",
+      "  func mid_2() async throws(OneRPCHandlerError<Failure>) -> API.Mid_2.Output\n  func zed(_ input: API.Zed.Input) async throws(OneRPCHandlerError<Failure>) -> API.Zed.Output\n}",
+      "  func alpha(_ input: API.Alpha.Input, as identity: Identity) async throws(OneRPCHandlerError<Failure>) -> API.Alpha.Output\n}",
     ] {
       #expect(server.contains(want), "the server's file is\n\(server)")
     }

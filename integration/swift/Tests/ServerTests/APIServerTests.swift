@@ -33,7 +33,7 @@ private enum Log {
   @TaskLocal static var caller: String?
 }
 
-private enum Failure: OneRPCFailure, Equatable {
+private enum Failure: OneRPCFailure, Hashable {
   case notSignedIn
   case shelfIsFull
   case ofStatus(Int)
@@ -71,35 +71,42 @@ private enum Failure: OneRPCFailure, Equatable {
       )
     case .unwritableOutput(let method, let why):
       errorBody("unwritableOutput", message: why.problem.isEmpty ? "" : method)
+    case .cancelled("ShowPicture"): API.ErrorBody(code: "", message: "", retryAfter: .nan)
+    case .cancelled(let method):
+      errorBody("cancelled", message: method + (Log.caller.map { ", logged for " + $0 } ?? ""))
     }
   }
 }
 
 private struct SignedOut: OneRPCSignedOutHandler {
-  func listShelves() async throws(Failure) -> API.ListShelves.Output {
+  func listShelves() async throws(OneRPCHandlerError<Failure>) -> API.ListShelves.Output {
     shelves([], urlPath: "shelves")
   }
 
-  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output {
+  func showPicture(_ input: API.ShowPicture.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.ShowPicture.Output
+  {
     API.ShowPicture.Output(
       frame: API.Frame(
         picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
   }
-  func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
+  func putDraft(_ input: API.PutDraft.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.PutDraft.Output
+  {
     var drafts = shelf(name: "draft of " + input.note.id)
     if input.note.origin != nil { drafts.top = input.note }
     return API.PutDraft.Output(shelf: drafts)
   }
 
-  func ping() async throws(Failure) {}
+  func ping() async {}
 
-  func wake() async throws(Failure) {}
+  func wake() async throws(OneRPCHandlerError<Failure>) {}
 
-  func countShelves() async throws(Failure) -> API.CountShelves.Output {
+  func countShelves() async throws(OneRPCHandlerError<Failure>) -> API.CountShelves.Output {
     API.CountShelves.Output(count: 2)
   }
 
-  func `is`(_ input: API.Is.Input) async throws(Failure) {}
+  func `is`(_ input: API.Is.Input) async throws(OneRPCHandlerError<Failure>) {}
 }
 
 private actor Reached {
@@ -108,37 +115,57 @@ private actor Reached {
   func add() { count += 1 }
 }
 
+/// Ends once its task is cancelled, or after a minute, so that a task nobody cancels fails a test and does not hang it.
+private func cancelledOrLate() async {
+  try? await Task.sleep(for: .seconds(60))
+}
+
 private struct SignedIn: OneRPCSignedInHandler {
   let reached = Reached()
   var since = Date(timeIntervalSince1970: 1.5)
 
-  func putNote(_ input: API.PutNote.Input, as identity: String) async throws(Failure)
-    -> API.PutNote.Output
+  func putNote(_ input: API.PutNote.Input, as identity: String)
+    async throws(OneRPCHandlerError<Failure>) -> API.PutNote.Output
   {
     await reached.add()
     switch input.shelf {
-    case "full": throw .shelfIsFull
-    case "holds no number": throw .holdsNoNumber
+    case "full": throw .failed(.shelfIsFull)
+    case "cancelled": throw .cancelled
+    case "holds no number": throw .failed(.holdsNoNumber)
     case "weighs no number": return API.PutNote.Output(shelf: shelf(name: "", weight: .nan))
     case "logged": return API.PutNote.Output(shelf: shelf(name: Log.caller ?? "nobody"))
     case let shelf where shelf.hasPrefix("fails with "):
-      throw .ofStatus(Int(shelf.dropFirst("fails with ".count)) ?? 0)
+      throw .failed(.ofStatus(Int(shelf.dropFirst("fails with ".count)) ?? 0))
     default: return API.PutNote.Output(shelf: shelf(name: identity + "'s " + input.note.id))
     }
   }
 
-  func dropNote(_ input: API.DropNote.Input, as identity: String) async throws(Failure) {
-    if input.id == "the shelf's last" { throw .shelfIsFull }
+  func dropNote(_ input: API.DropNote.Input, as identity: String)
+    async throws(OneRPCHandlerError<Failure>)
+  {
+    switch input.id {
+    case "the shelf's last": throw .failed(.shelfIsFull)
+    case "catches the error":
+      await cancelledOrLate()
+      do { try Task.checkCancellation() } catch { throw .cancelled }
+    case "asks the task":
+      await cancelledOrLate()
+      if Task.isCancelled { throw .cancelled }
+    case "is dropped all the same": await cancelledOrLate()
+    default: break
+    }
   }
 
-  func whoAmI(as identity: String) async throws(Failure) -> API.WhoAmI.Output {
+  func whoAmI(as identity: String) async throws(OneRPCHandlerError<Failure>) -> API.WhoAmI.Output {
     API.WhoAmI.Output(name: identity, since: since)
   }
 
-  func keep(as identity: String) async throws(Failure) {}
-  func kEEP(as identity: String) async throws(Failure) {}
+  func keep(as identity: String) async {}
+  func kEEP(as identity: String) async throws(OneRPCHandlerError<Failure>) {}
 
-  func pOST(_ input: API.POST.Input, as identity: String) async throws(Failure) -> API.POST.Output {
+  func pOST(_ input: API.POST.Input, as identity: String) async throws(OneRPCHandlerError<Failure>)
+    -> API.POST.Output
+  {
     API.POST.Output(got: [input.get])
   }
 }
@@ -150,8 +177,8 @@ private func answered(
     verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
     signedOut: SignedOut(), signedIn: signedIn
   ) {
-    call throws(Failure) in
-    guard let identity else { throw .notSignedIn }
+    call throws(OneRPCHandlerError<Failure>) in
+    guard let identity else { throw .failed(.notSignedIn) }
     return await call(identity)
   }
 }
@@ -162,24 +189,29 @@ private func answered(verb: String, path: String, body: Data = Data()) async -> 
 > {
   await oneRPCAnswer(
     verb: verb, path: path, body: body, signedOut: SignedOut(), signedIn: SignedIn()
-  ) { call throws(Failure) in throw .notSignedIn }
+  ) { call throws(OneRPCHandlerError<Failure>) in throw .failed(.notSignedIn) }
 }
 
-/// What a server logs a request with: its answer, and who called, which the closure alone learns.
-private func logged(_ request: OneRPCRequest, identity: String? = "ann") async
-  -> (answer: OneRPCAnswer<Failure>, caller: String?)
-{
+/// What a server logs a request with: its answer, and who called, which the closure alone learns; and what call gave the
+/// closure.
+private func logged(
+  _ request: OneRPCRequest, identity: String? = "ann", signedIn: SignedIn = SignedIn(),
+  nobody: OneRPCHandlerError<Failure> = .failed(.notSignedIn)
+) async -> (answer: OneRPCAnswer<Failure>, caller: String?, given: OneRPCAnswer<Failure>?) {
   var caller: String?
+  var given: OneRPCAnswer<Failure>?
   let answer = await oneRPCAnswer(
     verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
-    signedOut: SignedOut(), signedIn: SignedIn()
+    signedOut: SignedOut(), signedIn: signedIn
   ) {
-    call throws(Failure) in
-    guard let identity else { throw .notSignedIn }
+    call throws(OneRPCHandlerError<Failure>) in
+    guard let identity else { throw nobody }
     caller = identity
-    return await Log.$caller.withValue(identity) { await call(identity) }
+    let whole = await Log.$caller.withValue(identity) { await call(identity) }
+    given = whole
+    return whole
   }
-  return (answer, caller)
+  return (answer, caller, given)
 }
 
 private func answerToPutNote(onShelf shelf: String) async -> OneRPCAnswer<Failure> {
@@ -215,7 +247,7 @@ private actor Router {
       verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
       signedOut: SignedOut(), signedIn: SignedIn()
     ) {
-      call throws(Failure) in
+      call throws(OneRPCHandlerError<Failure>) in
       session.asked += 1
       return await call("ann")
     }
@@ -235,7 +267,7 @@ private actor Waited {
     let answer = await oneRPCAnswer(
       verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
       signedOut: SignedOut(), signedIn: SignedIn()
-    ) { call throws(Failure) in await call("ann") }
+    ) { call throws(OneRPCHandlerError<Failure>) in await call("ann") }
     let hadIt = hadAnotherTurn
     await turn.value
     return (answer, hadIt)
@@ -353,7 +385,7 @@ struct APIServerTests {
     let answer = await oneRPCAnswer(
       verb: "POST", path: "/v1/PutNote", body: body, signedOut: SignedOut(), signedIn: SignedIn()
     ) {
-      call throws(Failure) in
+      call throws(OneRPCHandlerError<Failure>) in
       let whole = await call("ann")
       given = whole
       return whole
@@ -401,7 +433,7 @@ struct APIServerTests {
     let answer = await oneRPCAnswer(
       verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
       signedOut: AtTheDesk(), signedIn: SignedIn()
-    ) { call throws(Failure) in await call("ann") }
+    ) { call throws(OneRPCHandlerError<Failure>) in await call("ann") }
     #expect(answer.response.status == status, "\(text(answer.response))")
     #expect(turns.others == 0)
     await turn.value
@@ -682,12 +714,124 @@ struct APIServerTests {
   func aSignedOutHandlersFailureIsAnsweredWithItsStatusAndItsBody(request: OneRPCRequest) async {
     let answer = await oneRPCAnswer(
       verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
-      signedOut: Full(), signedIn: SignedIn()
-    ) { call throws(Failure) in throw .notSignedIn }
+      signedOut: Throwing(error: .failed(.shelfIsFull)), signedIn: SignedIn()
+    ) { call throws(OneRPCHandlerError<Failure>) in throw .failed(.notSignedIn) }
     #expect(answer.response.status == 409)
     #expect(text(answer.response) == refused("shelfIsFull", message: "take a note out first"))
     #expect(answer.outcome == .failed(method: request.name, .shelfIsFull))
     #expect(answer.unwritableErrorBody == nil)
+  }
+
+  @Test(arguments: [
+    OneRPCRequest.get(name: "ListShelves"), .post(name: "PutDraft", body: note),
+    .post(name: "Ping", body: Data("{}".utf8)), .get(name: "Wake"),
+    .post(name: "CountShelves", body: Data("{}".utf8)),
+    .post(name: "Is", body: Data(#"{"default":"d","val":"v","class":"c"}"#.utf8)),
+  ])
+  func aSignedOutHandlerThatThrowsCancelledIsAnswered503(request: OneRPCRequest) async {
+    let answer = await oneRPCAnswer(
+      verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
+      signedOut: Throwing(error: .cancelled), signedIn: SignedIn()
+    ) { call throws(OneRPCHandlerError<Failure>) in throw .failed(.notSignedIn) }
+    #expect(answer.response.status == 503)
+    #expect(text(answer.response) == refused("cancelled", message: request.name))
+    #expect(answer.outcome == .unanswered(.cancelled(method: request.name)))
+    #expect(answer.allowedVerb == nil)
+    #expect(answer.unwritableErrorBody == nil)
+  }
+
+  /// The error body is made inside the closure, so what it sets around call holds there.
+  @Test func aSignedInHandlerThatThrowsCancelledIsAnswered503InsideTheClosure() async {
+    let (answer, caller, given) = await logged(
+      .post(name: "PutNote", body: note(onShelf: "cancelled")))
+    #expect(answer.response.status == 503)
+    #expect(text(answer.response) == refused("cancelled", message: "PutNote, logged for ann"))
+    #expect(answer.outcome == .unanswered(.cancelled(method: "PutNote")))
+    #expect(answer.allowedVerb == nil)
+    #expect(answer.unwritableErrorBody == nil)
+    #expect(caller == "ann")
+    #expect(given == answer)
+  }
+
+  @Test func aClosureThatThrowsCancelledIsAnswered503AndReachesNoHandler() async {
+    let signedIn = SignedIn()
+    let (answer, caller, given) = await logged(
+      .post(name: "PutNote", body: note), identity: nil, signedIn: signedIn, nobody: .cancelled)
+    #expect(answer.response.status == 503)
+    #expect(text(answer.response) == refused("cancelled", message: "PutNote"))
+    #expect(answer.outcome == .unanswered(.cancelled(method: "PutNote")))
+    #expect(answer.allowedVerb == nil)
+    #expect(answer.unwritableErrorBody == nil)
+    #expect(caller == nil)
+    #expect(given == nil)
+    #expect(await signedIn.reached.count == 0)
+  }
+
+  @Test func aClientIsToldOfACancelledCallAsRefusedWithItsErrorBody() async {
+    await #expect(
+      throws: OneRPCCallError<Never>.refused(
+        method: "PutNote", status: 503, error: errorBody("cancelled", message: "PutNote"))
+    ) {
+      try await Loopback().putNote(API.PutNote.Input(note: note(id: "n1"), shelf: "cancelled"))
+    }
+  }
+
+  @Test func aCancelledCallsErrorBodyJSONCannotHoldIsAnswered500AndSaysThatItWasCancelled() async {
+    let answer = await oneRPCAnswer(
+      verb: "POST", path: "/v1/ShowPicture", body: Data(#"{"picture":"p1"}"#.utf8),
+      signedOut: Throwing(error: .cancelled), signedIn: SignedIn()
+    ) { call throws(OneRPCHandlerError<Failure>) in await call("ann") }
+    #expect(answer.response == OneRPCResponse(status: 500, body: Data("{}".utf8)))
+    #expect(answer.outcome == .unanswered(.cancelled(method: "ShowPicture")))
+    #expect(
+      answer.unwritableErrorBody
+        == OneRPCMisfit(place: "retryAfter", problem: noNumber, nameOfTheWhole: "the body"))
+  }
+
+  /// The last may have written what it did, so its output is the answer.
+  @Test(arguments: [
+    (
+      "catches the error", 503,
+      OneRPCAnswer<Failure>.Outcome.unanswered(.cancelled(method: "DropNote"))
+    ),
+    ("asks the task", 503, .unanswered(.cancelled(method: "DropNote"))),
+    ("is dropped all the same", 200, .output(method: "DropNote")),
+  ])
+  private func aCallWhoseTaskIsCancelledIsAnsweredAsItsHandlerEnds(
+    id: String, status: Int, outcome: OneRPCAnswer<Failure>.Outcome
+  ) async {
+    let call = Task {
+      let answer = await answered(
+        to: .post(name: "DropNote", body: Data(#"{"id":"\#(id)"}"#.utf8)))
+      return (answer: answer, isCancelled: Task.isCancelled)
+    }
+    call.cancel()
+    let (answer, isCancelled) = await call.value
+    #expect(isCancelled)
+    #expect(answer.response.status == status)
+    #expect(answer.outcome == outcome)
+  }
+
+  @Test func aHandlersErrorsAreEqualAndHashedByTheirFailure() {
+    let full = OneRPCHandlerError<Failure>.failed(.shelfIsFull)
+    #expect(full == .failed(.shelfIsFull))
+    #expect(full != .failed(.notSignedIn))
+    #expect(full != .cancelled)
+    #expect(OneRPCHandlerError<Failure>.cancelled == .cancelled)
+    #expect(Set([full, .failed(.shelfIsFull), .cancelled, .cancelled]) == [full, .cancelled])
+  }
+
+  /// SignedOut's ping and SignedIn's keep are written with no throws, and stand for the protocols' that throw.
+  @Test func aHandlersFunctionThatThrowsNothingIsAnsweredWithItsOutput() async {
+    let ping: () async -> Void = SignedOut().ping
+    let keep: (String) async -> Void = SignedIn().keep
+    await ping()
+    await keep("ann")
+    for name in ["Ping", "Keep"] {
+      let answer = await answered(to: .post(name: name, body: Data("{}".utf8)))
+      #expect(answer.response.status == 200)
+      #expect(answer.outcome == .output(method: name))
+    }
   }
 
   /// A 200 is an output's alone. HTTP gives a 1xx, a 204, a 205 and a 304 no body, so the error body would be lost and the
@@ -758,7 +902,7 @@ struct APIServerTests {
     let answer = await oneRPCAnswer(
       verb: "GET", path: "/v1/ListShelves", body: Data(), signedOut: NoNumber(),
       signedIn: SignedIn()
-    ) { call throws(Failure) in await call("ann") }
+    ) { call throws(OneRPCHandlerError<Failure>) in await call("ann") }
     #expect(answer.response.status == 500)
     #expect(text(answer.response) == refused("unwritableOutput", message: "ListShelves"))
     guard case .unanswered(.unwritableOutput(method: "ListShelves", let why)) = answer.outcome
@@ -994,49 +1138,63 @@ private func escaped(_ text: String) -> String {
 }
 
 private struct NoNumber: OneRPCSignedOutHandler {
-  func listShelves() async throws(Failure) -> API.ListShelves.Output {
+  func listShelves() async throws(OneRPCHandlerError<Failure>) -> API.ListShelves.Output {
     shelves([shelf(name: "", weight: .nan)], urlPath: "")
   }
 
-  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output {
+  func showPicture(_ input: API.ShowPicture.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.ShowPicture.Output
+  {
     API.ShowPicture.Output(
       frame: API.Frame(
         picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
   }
-  func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
+  func putDraft(_ input: API.PutDraft.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.PutDraft.Output
+  {
     API.PutDraft.Output(shelf: shelf(name: ""))
   }
 
-  func ping() async throws(Failure) {}
+  func ping() async throws(OneRPCHandlerError<Failure>) {}
 
-  func wake() async throws(Failure) {}
+  func wake() async throws(OneRPCHandlerError<Failure>) {}
 
-  func countShelves() async throws(Failure) -> API.CountShelves.Output {
+  func countShelves() async throws(OneRPCHandlerError<Failure>) -> API.CountShelves.Output {
     API.CountShelves.Output(count: 0)
   }
 
-  func `is`(_ input: API.Is.Input) async throws(Failure) {}
+  func `is`(_ input: API.Is.Input) async throws(OneRPCHandlerError<Failure>) {}
 }
 
-private struct Full: OneRPCSignedOutHandler {
-  func listShelves() async throws(Failure) -> API.ListShelves.Output { throw .shelfIsFull }
+/// A handler whose every function throws the one error.
+private struct Throwing: OneRPCSignedOutHandler {
+  let error: OneRPCHandlerError<Failure>
 
-  func showPicture(_ input: API.ShowPicture.Input) async throws(Failure) -> API.ShowPicture.Output {
-    API.ShowPicture.Output(
-      frame: API.Frame(
-        picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
-  }
-  func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
-    throw .shelfIsFull
+  func listShelves() async throws(OneRPCHandlerError<Failure>) -> API.ListShelves.Output {
+    throw error
   }
 
-  func ping() async throws(Failure) { throw .shelfIsFull }
+  func showPicture(_ input: API.ShowPicture.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.ShowPicture.Output
+  {
+    throw error
+  }
 
-  func wake() async throws(Failure) { throw .shelfIsFull }
+  func putDraft(_ input: API.PutDraft.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.PutDraft.Output
+  {
+    throw error
+  }
 
-  func countShelves() async throws(Failure) -> API.CountShelves.Output { throw .shelfIsFull }
+  func ping() async throws(OneRPCHandlerError<Failure>) { throw error }
 
-  func `is`(_ input: API.Is.Input) async throws(Failure) { throw .shelfIsFull }
+  func wake() async throws(OneRPCHandlerError<Failure>) { throw error }
+
+  func countShelves() async throws(OneRPCHandlerError<Failure>) -> API.CountShelves.Output {
+    throw error
+  }
+
+  func `is`(_ input: API.Is.Input) async throws(OneRPCHandlerError<Failure>) { throw error }
 }
 
 @globalActor private actor Desk {
@@ -1048,28 +1206,32 @@ private struct Full: OneRPCSignedOutHandler {
 }
 
 private struct AtTheDesk: OneRPCSignedOutHandler {
-  @Desk func listShelves() async throws(Failure) -> API.ListShelves.Output {
+  @Desk func listShelves() async throws(OneRPCHandlerError<Failure>) -> API.ListShelves.Output {
     shelves([], urlPath: "")
   }
 
-  @Desk func showPicture(_ input: API.ShowPicture.Input) async throws(Failure)
+  @Desk func showPicture(_ input: API.ShowPicture.Input) async throws(OneRPCHandlerError<Failure>)
     -> API.ShowPicture.Output
   {
     API.ShowPicture.Output(
       frame: API.Frame(
         picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
   }
-  @Desk func putDraft(_ input: API.PutDraft.Input) async throws(Failure) -> API.PutDraft.Output {
+  @Desk func putDraft(_ input: API.PutDraft.Input) async throws(OneRPCHandlerError<Failure>)
+    -> API.PutDraft.Output
+  {
     API.PutDraft.Output(shelf: shelf(name: "", weight: .nan))
   }
 
-  @Desk func ping() async throws(Failure) {}
+  @Desk func ping() async throws(OneRPCHandlerError<Failure>) {}
 
-  @Desk func wake() async throws(Failure) {}
+  @Desk func wake() async throws(OneRPCHandlerError<Failure>) {}
 
-  @Desk func countShelves() async throws(Failure) -> API.CountShelves.Output {
+  @Desk func countShelves() async throws(OneRPCHandlerError<Failure>) -> API.CountShelves.Output {
     API.CountShelves.Output(count: 0)
   }
 
-  @Desk func `is`(_ input: API.Is.Input) async throws(Failure) { throw .shelfIsFull }
+  @Desk func `is`(_ input: API.Is.Input) async throws(OneRPCHandlerError<Failure>) {
+    throw .failed(.shelfIsFull)
+  }
 }

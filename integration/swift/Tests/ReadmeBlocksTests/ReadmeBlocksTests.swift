@@ -11,7 +11,7 @@ import Testing
 struct ReadmeBlocksTests {
   private let note = API.Note(id: "n1", due: nil)
 
-  private func putNote(by user: UserID?) async throws -> OneRPCResponse {
+  private func putNote(_ note: API.Note, by user: UserID?) async throws -> OneRPCResponse {
     let input = try JSONEncoder().encode(API.PutNote.Input(note: note))
     return await answered(
       Received(verb: "POST", path: "/" + API.PutNote.path, body: input, user: user))
@@ -24,17 +24,33 @@ struct ReadmeBlocksTests {
   }
 
   @Test func aSignedInCallOfNobodyIsRefused() async throws {
-    let answer = try await putNote(by: nil)
+    let answer = try await putNote(note, by: nil)
     #expect(answer.status == 401)
     let error = try JSONDecoder().decode(API.ErrorBody.self, from: answer.body)
     #expect(error == API.ErrorBody(code: "notSignedIn", message: ""))
   }
 
   @Test func aSignedInCallOfAUserIsAnsweredWithItsOutput() async throws {
-    let answer = try await putNote(by: UserID())
+    let answer = try await putNote(note, by: UserID())
     #expect(answer.status == 200)
     let output = try JSONDecoder().decode(API.PutNote.Output.self, from: answer.body)
     #expect(output == API.PutNote.Output(note: note))
+  }
+
+  @Test func aNoteThatIsNotThereIsRefused() async throws {
+    let answer = try await putNote(API.Note(id: "gone", due: nil), by: UserID())
+    #expect(answer.status == 404)
+    let error = try JSONDecoder().decode(API.ErrorBody.self, from: answer.body)
+    #expect(error == API.ErrorBody(code: "noSuchNote", message: "gone"))
+  }
+
+  @Test func aSignedInCallWhoseTaskIsCancelledIsAnswered503() async throws {
+    let call = Task { try await putNote(API.Note(id: "slow", due: nil), by: UserID()) }
+    call.cancel()
+    let answer = try await call.value
+    #expect(answer.status == 503)
+    let error = try JSONDecoder().decode(API.ErrorBody.self, from: answer.body)
+    #expect(error == API.ErrorBody(code: "cancelled", message: ""))
   }
 
   @Test(arguments: [

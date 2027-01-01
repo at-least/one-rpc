@@ -9,7 +9,7 @@ enum V2 {
     await oneRPCAnswer(
       verb: verb, path: path, body: body, signedOut: SignedOut(), signedIn: SignedIn()
     ) {
-      call throws(Refused) in await call(caller)
+      call throws(OneRPCHandlerError<Refused>) in await call(caller)
     }.response
   }
 
@@ -27,8 +27,8 @@ enum V2 {
   }
 
   struct SignedIn: OneRPCSignedInHandler {
-    func putNote(_ input: API.PutNote.Input, as identity: String) async throws(Refused)
-      -> API.PutNote.Output
+    func putNote(_ input: API.PutNote.Input, as identity: String)
+      async throws(OneRPCHandlerError<Refused>) -> API.PutNote.Output
     {
       API.PutNote.Output(notes: [identity + "'s newer " + input.note])
     }

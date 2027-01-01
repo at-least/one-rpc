@@ -49,48 +49,58 @@ private struct SignedOut: OneRPCSignedOutHandler {
   /// The shelves that a listShelves answers.
   var shelves: [API.Shelf] = []
 
-  func listShelves() async throws(Refused) -> API.ListShelves.Output {
+  func listShelves() async throws(OneRPCHandlerError<Refused>) -> API.ListShelves.Output {
     API.ListShelves.Output(
       shelves: shelves, urlPath: "", marker: API.Extra(), lastMarker: nil, markers: [])
   }
 
-  func showPicture(_ input: API.ShowPicture.Input) async throws(Refused) -> API.ShowPicture.Output {
+  func showPicture(_ input: API.ShowPicture.Input) async throws(OneRPCHandlerError<Refused>)
+    -> API.ShowPicture.Output
+  {
     API.ShowPicture.Output(
       frame: API.Frame(
         picture: input.picture, row: [input.picture], gaps: [], subject: .nothing(API.Extra())))
   }
-  func putDraft(_ input: API.PutDraft.Input) async throws(Refused) -> API.PutDraft.Output {
+  func putDraft(_ input: API.PutDraft.Input) async throws(OneRPCHandlerError<Refused>)
+    -> API.PutDraft.Output
+  {
     API.PutDraft.Output(shelf: shelf(notes: [input.note]))
   }
 
-  func ping() async throws(Refused) {}
+  func ping() async throws(OneRPCHandlerError<Refused>) {}
 
-  func wake() async throws(Refused) {}
+  func wake() async throws(OneRPCHandlerError<Refused>) {}
 
-  func countShelves() async throws(Refused) -> API.CountShelves.Output {
+  func countShelves() async throws(OneRPCHandlerError<Refused>) -> API.CountShelves.Output {
     API.CountShelves.Output(count: 0)
   }
 
-  func `is`(_ input: API.Is.Input) async throws(Refused) {}
+  func `is`(_ input: API.Is.Input) async throws(OneRPCHandlerError<Refused>) {}
 }
 
 private struct SignedIn: OneRPCSignedInHandler {
-  func putNote(_ input: API.PutNote.Input, as identity: Int) async throws(Refused)
-    -> API.PutNote.Output
+  func putNote(_ input: API.PutNote.Input, as identity: Int)
+    async throws(OneRPCHandlerError<Refused>) -> API.PutNote.Output
   {
-    throw .byOneRPC
+    throw .failed(.byOneRPC)
   }
 
-  func dropNote(_ input: API.DropNote.Input, as identity: Int) async throws(Refused) {}
+  func dropNote(_ input: API.DropNote.Input, as identity: Int)
+    async throws(OneRPCHandlerError<Refused>)
+  {}
 
-  func whoAmI(as identity: Int) async throws(Refused) -> API.WhoAmI.Output { throw .byOneRPC }
+  func whoAmI(as identity: Int) async throws(OneRPCHandlerError<Refused>) -> API.WhoAmI.Output {
+    throw .failed(.byOneRPC)
+  }
 
-  func keep(as identity: Int) async throws(Refused) {}
+  func keep(as identity: Int) async throws(OneRPCHandlerError<Refused>) {}
 
-  func kEEP(as identity: Int) async throws(Refused) {}
+  func kEEP(as identity: Int) async throws(OneRPCHandlerError<Refused>) {}
 
-  func pOST(_ input: API.POST.Input, as identity: Int) async throws(Refused) -> API.POST.Output {
-    throw .byOneRPC
+  func pOST(_ input: API.POST.Input, as identity: Int) async throws(OneRPCHandlerError<Refused>)
+    -> API.POST.Output
+  {
+    throw .failed(.byOneRPC)
   }
 }
 
@@ -100,7 +110,7 @@ private func answered(to request: OneRPCRequest, by signedOut: SignedOut = Signe
   await oneRPCAnswer(
     verb: request.verb.rawValue, path: "/" + request.path, body: request.body ?? Data(),
     signedOut: signedOut, signedIn: SignedIn()
-  ) { call throws(Refused) in await call(1) }
+  ) { call throws(OneRPCHandlerError<Refused>) in await call(1) }
 }
 
 private func answered(toPutDraft body: String) async -> OneRPCAnswer<Refused> {

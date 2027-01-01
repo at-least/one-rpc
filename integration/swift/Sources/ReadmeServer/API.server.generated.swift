@@ -9,11 +9,19 @@ public import Readme
 /// The methods a caller has before it signs in. An API with none has it too, empty, so a server's call of
 /// oneRPCAnswer is the same whatever kinds of method the API has.
 public protocol OneRPCSignedOutHandler: Sendable {
-  /// What a method throws: a OneRPCFailure, answered as its status and body.
+  /// What a method throws in OneRPCHandlerError.failed: a OneRPCFailure, answered as its status and body. A method whose
+  /// task was cancelled throws OneRPCHandlerError.cancelled, answered as OneRPCUnanswered.cancelled.
   associatedtype Failure: OneRPCFailure
 
-  func listNotes() async throws(Failure) -> API.ListNotes.Output
-  func signIn(_ input: API.SignIn.Input) async throws(Failure)
+  func listNotes() async throws(OneRPCHandlerError<Failure>) -> API.ListNotes.Output
+  func signIn(_ input: API.SignIn.Input) async throws(OneRPCHandlerError<Failure>)
+}
+
+extension OneRPCSignedOutHandler {
+  @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
+  public func listNotes() throws(Failure) -> API.ListNotes.Output { fatalError("unavailable") }
+  @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
+  public func signIn(_ input: API.SignIn.Input) throws(Failure) { fatalError("unavailable") }
 }
 
 
@@ -21,56 +29,67 @@ public protocol OneRPCSignedOutHandler: Sendable {
 public protocol OneRPCSignedInHandler: Sendable {
   /// Who calls, as the server knows them.
   associatedtype Identity: Sendable
-  /// What a method throws: a OneRPCFailure, answered as its status and body.
+  /// What a method throws in OneRPCHandlerError.failed: a OneRPCFailure, answered as its status and body. A method whose
+  /// task was cancelled throws OneRPCHandlerError.cancelled, answered as OneRPCUnanswered.cancelled.
   associatedtype Failure: OneRPCFailure
 
-  func link(_ input: API.Link.Input, as identity: Identity) async throws(Failure) -> API.Link.Output
+  func link(_ input: API.Link.Input, as identity: Identity) async throws(OneRPCHandlerError<Failure>) -> API.Link.Output
   /// Keeps the note in place of the one of the same id.
-  func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output
-  func addPicture(_ input: API.AddPicture.Input, as identity: Identity) async throws(Failure) -> API.AddPicture.Output
+  func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(OneRPCHandlerError<Failure>) -> API.PutNote.Output
+  func addPicture(_ input: API.AddPicture.Input, as identity: Identity) async throws(OneRPCHandlerError<Failure>) -> API.AddPicture.Output
+}
+
+extension OneRPCSignedInHandler {
+  @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
+  public func link(_ input: API.Link.Input, as identity: Identity) throws(Failure) -> API.Link.Output { fatalError("unavailable") }
+  @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
+  public func putNote(_ input: API.PutNote.Input, as identity: Identity) throws(Failure) -> API.PutNote.Output { fatalError("unavailable") }
+  @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
+  public func addPicture(_ input: API.AddPicture.Input, as identity: Identity) throws(Failure) -> API.AddPicture.Output { fatalError("unavailable") }
 }
 
 /// The answer to one HTTP request, whatever comes of it. verb is the request's method as it was sent, and path its
 /// path below the server's base URL, with the slash before it and without the query: "/" + API.pathPrefix and a
 /// method's name. The answer is 200 and the JSON of the method's output, its keys sorted, from the handler the
-/// request names; the status and the JSON of the body of what was thrown; or, for a request it answers itself, an
-/// OneRPCUnanswered's status and the JSON of Failure.body(of:).
+/// request names; the status and the JSON of the body of the Failure that was thrown; or, for a request it answers
+/// itself, one whose handler or signedInCall threw .cancelled among them, an OneRPCUnanswered's status and the JSON of
+/// Failure.body(of:).
 ///
 /// signedInCall stands around each call of a signed-in method, and is called for no other: it finds who calls, or
 /// throws, and returns what call, the rest of it from reading the input on, answers:
-/// { call throws(Failure) in await call(try await userID()) }. It runs on the caller's actor, so it may read
-/// what that actor holds.
+/// { call throws(OneRPCHandlerError<Failure>) in await call(try await userID()) }.
+/// It runs on the caller's actor, so it may read what that actor holds.
 public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSignedInHandler>(
   verb: String, path: String, body: Data, signedOut: SignedOut, signedIn: SignedIn,
   isolation: isolated (any Actor)? = #isolation,
-  signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(SignedIn.Failure) -> OneRPCAnswer<SignedIn.Failure>
+  signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(OneRPCHandlerError<SignedIn.Failure>) -> OneRPCAnswer<SignedIn.Failure>
 ) async -> OneRPCAnswer<SignedIn.Failure> where SignedOut.Failure == SignedIn.Failure {
   typealias Failed = OneRPCAnswerError<SignedIn.Failure>
   do throws(Failed) {
     switch Failed.method(at: path, under: API.pathPrefix) {
     case "Link":
       return try await Failed.answer("Link", sent: verb, body, signedInCall) {
-        (input: API.Link.Input, caller: SignedIn.Identity) throws(SignedIn.Failure) -> API.Link.Output in
+        (input: API.Link.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Link.Output in
         try await signedIn.link(input, as: caller)
       }
     case "PutNote":
       return try await Failed.answer("PutNote", sent: verb, body, signedInCall) {
-        (input: API.PutNote.Input, caller: SignedIn.Identity) throws(SignedIn.Failure) -> API.PutNote.Output in
+        (input: API.PutNote.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.PutNote.Output in
         try await signedIn.putNote(input, as: caller)
       }
     case "ListNotes":
       return try await Failed.answer("ListNotes", sent: verb) {
-        () throws(SignedOut.Failure) -> API.ListNotes.Output in
+        () async throws(OneRPCHandlerError<SignedOut.Failure>) -> API.ListNotes.Output in
         try await signedOut.listNotes()
       }
     case "AddPicture":
       return try await Failed.answer("AddPicture", sent: verb, body, signedInCall) {
-        (input: API.AddPicture.Input, caller: SignedIn.Identity) throws(SignedIn.Failure) -> API.AddPicture.Output in
+        (input: API.AddPicture.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.AddPicture.Output in
         try await signedIn.addPicture(input, as: caller)
       }
     case "SignIn":
       return try await Failed.answer("SignIn", sent: verb, body) {
-        (input: API.SignIn.Input) throws(SignedOut.Failure) -> OneRPCNoOutput in
+        (input: API.SignIn.Input) async throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
         try await signedOut.signIn(input)
         return OneRPCNoOutput()
       }
@@ -81,7 +100,14 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
     return error.answer
   }
 }
-/// A request oneRPCAnswer answers itself, with neither a handler's output nor what one threw, and why.
+
+@available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
+public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSignedInHandler>(
+  verb: String, path: String, body: Data, signedOut: SignedOut, signedIn: SignedIn,
+  isolation: isolated (any Actor)? = #isolation,
+  signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(SignedIn.Failure) -> OneRPCAnswer<SignedIn.Failure>
+) async -> OneRPCAnswer<SignedIn.Failure> { fatalError("unavailable") }
+/// A request oneRPCAnswer answers itself, with neither a handler's output nor a Failure, and why.
 public enum OneRPCUnanswered: Hashable, Sendable {
   /// The API has no method at this path, which is as it was sent: a server that compares it, or counts by it in a
   /// Dictionary, first asks OneRPCWire.whyCostly(text:) of it.
@@ -94,6 +120,9 @@ public enum OneRPCUnanswered: Hashable, Sendable {
   /// The handler's output is one JSON cannot hold (a Double that is no number, a time outside the years -9999 to 9999) or
   /// one that OneRPCWire.json(of:nameOfTheWhole:) refuses as nested too deep: the server's fault.
   case unwritableOutput(method: String, why: OneRPCMisfit)
+  /// The method's handler or signedInCall threw OneRPCHandlerError.cancelled. oneRPCAnswer never looks itself whether the
+  /// call's task is cancelled: a handler that gives its output all the same is answered with it.
+  case cancelled(method: String)
 
   /// The status oneRPCAnswer answers it with.
   public var status: Int {
@@ -102,11 +131,25 @@ public enum OneRPCUnanswered: Hashable, Sendable {
     case .wrongVerb: 405
     case .unreadableInput: 400
     case .unwritableOutput: 500
+    case .cancelled: 503
     }
   }
 }
 
-/// What a handler throws: the response the caller is answered with in place of the method's output.
+/// What a handler or signedInCall throws: a Failure of the server's own, or that the call's task was cancelled.
+public enum OneRPCHandlerError<Failure: OneRPCFailure>: Error {
+  /// The response the caller is answered with in place of the method's output.
+  case failed(Failure)
+  /// The call's task was cancelled, as a CancellationError that the handler caught or Task.isCancelled says: answered as
+  /// OneRPCUnanswered.cancelled.
+  case cancelled
+}
+
+extension OneRPCHandlerError: Equatable where Failure: Equatable {}
+extension OneRPCHandlerError: Hashable where Failure: Hashable {}
+
+/// A server's own failure, which a handler throws as OneRPCHandlerError.failed: the response the caller is answered with
+/// in place of the method's output.
 public protocol OneRPCFailure: Error {
   /// The status of its response, which has the error body. A failure that gives one with no error body is answered 500: 200,
   /// which is an output's alone, 1xx, 204, 205 and 304, which HTTP gives no body, and a number that is no status, below 100
@@ -170,7 +213,7 @@ public struct OneRPCAnswer<Failure: OneRPCFailure>: Sendable {
   public enum Outcome: Sendable {
     /// The handler's output of this method, answered 200.
     case output(method: String)
-    /// What the method's handler or signedInCall threw, answered 500 when its status is one with no error body.
+    /// The Failure that the method's handler or signedInCall threw, answered 500 when its status is one with no error body.
     case failed(method: String, Failure)
     /// A request oneRPCAnswer answered itself.
     case unanswered(OneRPCUnanswered)
@@ -183,6 +226,14 @@ extension OneRPCAnswer.Outcome: Equatable where Failure: Equatable {}
 private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
   case unanswered(OneRPCUnanswered)
   case failed(method: String, Failure)
+
+  /// What a handler or signedInCall threw.
+  init(_ thrown: OneRPCHandlerError<Failure>, of method: String) {
+    switch thrown {
+    case .failed(let failure): self = .failed(method: method, failure)
+    case .cancelled: self = .unanswered(.cancelled(method: method))
+    }
+  }
 
   var answer: OneRPCAnswer<Failure> {
     let written: (response: OneRPCResponse, unwritableErrorBody: OneRPCMisfit?)
@@ -211,7 +262,7 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
   /// A Get's answer: what its handler gives.
   nonisolated(nonsending) static func answer<Output: Encodable & Sendable>(
     _ method: String, sent verb: String,
-    handler: nonisolated(nonsending) () async throws(Failure) -> Output
+    handler: nonisolated(nonsending) () async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     try allow(.get, sent: verb, to: method)
     return try await handled(method, by: handler)
@@ -222,11 +273,13 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
     Input: Decodable & Sendable, Output: Encodable & Sendable
   >(
     _ method: String, sent verb: String, _ body: Data,
-    handler: nonisolated(nonsending) (Input) async throws(Failure) -> Output
+    handler: nonisolated(nonsending) (Input) async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     try allow(.post, sent: verb, to: method)
     let input: Input = try Self.input(body, of: method)
-    return try await handled(method) { () throws(Failure) in try await handler(input) }
+    return try await handled(method) { () throws(OneRPCHandlerError<Failure>) in
+      try await handler(input)
+    }
   }
 
   /// A signed-in POST's: signedInCall stands around the reading of the body, the handler and the writing of
@@ -236,15 +289,16 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
   >(
     _ method: String, sent verb: String, _ body: Data,
     _ signedInCall: (_ call: @Sendable (Identity) async -> OneRPCAnswer<Failure>)
-      async throws(Failure) -> OneRPCAnswer<Failure>,
-    handler: @escaping @Sendable (Input, Identity) async throws(Failure) -> Output
+      async throws(OneRPCHandlerError<Failure>) -> OneRPCAnswer<Failure>,
+    handler:
+      @escaping @Sendable (Input, Identity) async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     try allow(.post, sent: verb, to: method)
-    do throws(Failure) {
+    do throws(OneRPCHandlerError<Failure>) {
       return try await signedInCall { caller in
         do throws(Self) {
           let input: Input = try Self.input(body, of: method)
-          return try await handled(method) { () throws(Failure) in
+          return try await handled(method) { () throws(OneRPCHandlerError<Failure>) in
             try await handler(input, caller)
           }
         } catch {
@@ -252,18 +306,18 @@ private enum OneRPCAnswerError<Failure: OneRPCFailure>: Error {
         }
       }
     } catch {
-      throw .failed(method: method, error)
+      throw Self(error, of: method)
     }
   }
 
   /// What each of the three ends in: the handler run, and its output written.
   private nonisolated(nonsending) static func handled<Output: Encodable & Sendable>(
     _ method: String,
-    by handler: nonisolated(nonsending) () async throws(Failure) -> Output
+    by handler: nonisolated(nonsending) () async throws(OneRPCHandlerError<Failure>) -> Output
   ) async throws(Self) -> OneRPCAnswer<Failure> {
     let output: Output
-    do throws(Failure) { output = try await handler() } catch {
-      throw .failed(method: method, error)
+    do throws(OneRPCHandlerError<Failure>) { output = try await handler() } catch {
+      throw Self(error, of: method)
     }
     let response = OneRPCResponse(status: 200, body: try Self.output(output, of: method))
     return OneRPCAnswer(

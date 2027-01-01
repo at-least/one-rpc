@@ -60,7 +60,7 @@ struct WritersTests {
       server.contains(
         """
               return try await Failed.answer("Next", sent: verb, body) {
-                (_: OneRPCWire.Nothing) throws(SignedOut.Failure) -> API.Next.Output in
+                (_: OneRPCWire.Nothing) async throws(OneRPCHandlerError<SignedOut.Failure>) -> API.Next.Output in
 
         """),
       "the server's file is\n\(server)")
