@@ -670,7 +670,7 @@ test("aTextTypeIsSentAndReadAsItsPlainTextAndIsAStringWhereOneIsRead", async () 
   assert.equal(byCode[frame.picture], 1);
   assert.equal(new Map([[frame.picture, 1]]).get(PictureCode("p1")), 1);
   assert.equal(`pictures/${frame.picture}.jpg`, "pictures/p1.jpg");
-  assert.ok(frame.picture === "p1", frame.picture);
+  assert.ok(frame.picture === "p1", `expected "p1", found ${JSON.stringify(frame.picture)}`);
 });
 
 test("aTextTypesFunctionThrowsWhereItIsGivenNoString", () => {

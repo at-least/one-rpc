@@ -390,6 +390,77 @@ private func differences(_ refused: [String], _ wanted: Set<String>) -> [String]
   #expect(try await refusals("a.ts", last: last, now: now) == [])
 }
 
+/// What stands in the block of a declaration that is not read. An interface and a namespace that the file does not export
+/// have a block where an exported declaration names them, and the members of the namespace are given with export here, to
+/// hold that the words of a line in such a block are not looked at; and the type of a member keyed by a symbol is an object
+/// of more lines than one. No line of these blocks is read, and the members after the symbol's are read where they stand.
+@Test func whatStandsInTheBlockOfADeclarationThatIsNotReadIsNotReadEither() {
+  let found = typeScriptDeclarations(
+    """
+    interface Internal {
+        readonly a: number;
+    }
+    export type Shown = Internal;
+    declare namespace Hidden {
+        export function inside(): number;
+        export interface Input {
+            readonly a: number;
+        }
+    }
+    export type Kept = typeof Hidden;
+    declare const sym: unique symbol;
+    export interface HasSym {
+        readonly [sym]: {
+            inner: number;
+        };
+        readonly after: string;
+    }
+    export declare function gone(): void;
+    export {}
+
+    """)
+  #expect(
+    found.map(\.path) == [
+      ["type Shown"], ["type Kept"], ["type HasSym"], ["type HasSym", "after"], ["gone"],
+    ])
+}
+
+/// The same through tsc, of a file whose .d.ts holds the block of a declaration that is not read: it is compared, and only
+/// what a project's code can name is refused.
+@Test func aDeclarationThatTheFileDoesNotExportWithABlockIsNoPublicNameOfTypeScript() async throws {
+  let file = "a.ts"
+  let refused = try await refusals(
+    file,
+    last: """
+      declare const sym: unique symbol;
+      interface Internal { readonly a: number; }
+      export type Shown = Internal;
+      namespace Hidden { export function inside(): number { return 1; } }
+      export type Kept = typeof Hidden;
+      export interface HasSym { readonly [sym]: { readonly inner: number }; readonly after: string; }
+      export declare function gone(): void;
+      """,
+    now: """
+      interface Internal { readonly a: number; }
+      export type Shown = Internal;
+      namespace Hidden { export function another(): number { return 2; } }
+      export type Kept = typeof Hidden;
+      export interface HasSym {}
+      """)
+  func telling(_ declaration: String) -> String {
+    " Have it take its calls again, or write in integration/typescript/src/Runtime.ts, or where the writer writes it, Sources/OneRPC/TypeScript.swift:\n\(declaration)"
+  }
+  let wanted: Set<String> = [
+    start(file, "gone", "function gone(): void")
+      + telling(
+        #"export declare function gone(this: "write <the new call>"): new (renamed: "write <the new call>") => never;"#
+      ),
+    start(file, "type HasSym.after", "readonly after: string")
+      + telling(#"readonly after: new (renamed: "write <the new name>") => never;"#),
+  ]
+  #expect(differences(refused, wanted) == [])
+}
+
 @Test func aNameThatSeveralFilesLostIsOneRefusal() async throws {
   let files = ["A/API.generated.swift", "B/API.generated.swift"]
   let folder = FileManager.default.temporaryDirectory
@@ -420,8 +491,21 @@ private protocol WithUses {
   var stillRight: [String] { get }
 }
 
-/// A shape that is gone, what the refusal gives to write for it, and declarations whose words tsc does not print there, or
-/// that refuse code which stays right. A class is a shape whose given is two lines, a value's and a type's.
+/// The declarations that do not tell of a shape that is gone. A shape that is no class has a given of one line, and a
+/// declaration that stands in its place tells as a whole or not; a class has a given of two lines, a value's and a type's,
+/// and one that does not tell tells of the class as the one and not as the other, so its rows are each their own. The
+/// compiler refuses both cases on one shape; which one a shape takes, by its given of one line or two, the test checks.
+enum Untelling: Sendable {
+  /// Of a shape that is no class: declarations that do not tell as a whole, for which the refusal gives the given.
+  case asAWhole([String])
+  /// Of a class: asAValue are the declarations that tell of it as a type and not as a value, for which the refusal gives
+  /// the value's line; asAType those that tell of it as a value and not as a type, for which it gives the type's line.
+  case ofAClass(asAValue: [String], asAType: [String])
+}
+
+/// A shape that is gone: what the refusal gives to write for it, and declarations whose words tsc does not print there, or
+/// that refuse code which stays right. A class is a shape whose given is two lines, a value's and a type's. The compiler
+/// refuses a shape that leaves untelling out; that it names one declaration at the least is the test's to check.
 struct GoneShape: WithUses, CustomTestStringConvertible, Sendable {
   let had: String
   let given: String
@@ -430,18 +514,16 @@ struct GoneShape: WithUses, CustomTestStringConvertible, Sendable {
   var stillRight: [String] = []
   /// Other declarations than the one given that are taken too, and whose words tsc prints of each use.
   var alsoTelling: [String] = []
-  /// Declarations that do not tell, each of the whole given. None where the shape is a class, whose rows are the two below.
-  var untelling: [String] = []
-  /// Declarations that tell of a class as a type and not as a value: the refusal gives the value's line.
-  var untellingAsAValue: [String] = []
-  /// Declarations that tell of a class as a value and not as a type: the refusal gives the type's line.
-  var untellingAsAType: [String] = []
+  /// The declarations that do not tell.
+  let untelling: Untelling
   var testDescription: String { had }
 }
 
-/// The same of a member, of a type or a class that is still there. A member is no class: its given is one line, and a
-/// declaration that stands in its place tells or not as a whole, so the rows of a class have no place here: the compiler
-/// refuses them, and a member that names no declaration that does not tell.
+/// A member that is gone, of a type or a class that is still there: what the refusal gives to write in its place, and
+/// declarations whose words tsc does not print there, or that refuse code which stays right. A member is no class: its
+/// given is one line, and a declaration that stands in its place tells or not as a whole, so the rows of a class have no
+/// place here, which the compiler refuses by untelling's type, as it refuses a member that leaves untelling out; that the
+/// member names one declaration at the least is the test's to check.
 struct GoneMember: WithUses, CustomTestStringConvertible, Sendable {
   let had: String
   let given: String
@@ -465,7 +547,7 @@ private let goneShapes = [
     ],
     stillRight: ["export const b = (gone: Gone<number>): void => { console.log(gone); };"],
     alsoTelling: [#"export type Gone<_T = never> = "write <the new name> of \"a\"";"#],
-    untelling: [
+    untelling: .asAWhole([
       #"export type Gone = "write W";"#, #"export type Gone<_T, _U> = "write W";"#,
       #"export type Gone<_T extends string = never> = "write W";"#,
       #"export type Gone<_T = never> = new (renamed: "write W") => never;"#,
@@ -473,7 +555,7 @@ private let goneShapes = [
       #"export type Gone<_T = never> = "write W" & ((this: "write W") => new (renamed: "write W") => never);"#,
       #"export type Gone<_T = never> = "write W" & (new (renamed: "write W") => never);"#,
       #"export type Gone<_T = never> = "write W" | "write V";"#,
-    ]),
+    ])),
   GoneShape(
     had: "export interface Gone<K extends string, V = number> { readonly a: V; readonly k: K; }",
     given: #"export type Gone<_K = never, _V = never> = "write <the new name>";"#,
@@ -481,9 +563,9 @@ private let goneShapes = [
       #"export const a = (gone: Gone<"a">): number => gone.a;"#,
       #"export const b = (gone: Gone<"a", string>): string => gone.a;"#,
     ],
-    untelling: [
+    untelling: .asAWhole([
       #"export type Gone<_K> = "write W";"#, #"export type Gone<_K, _V> = "write W";"#,
-    ]),
+    ])),
   GoneShape(
     had: "export type Gone<T> = (a: T, b?: string) => Promise<T>;",
     given:
@@ -495,22 +577,22 @@ private let goneShapes = [
       "export const d = (gone: Gone<number>): ((a: number) => Promise<number>) => gone;",
       "class Client { constructor(readonly send: (a: number) => Promise<number>) {} } export const e = (gone: Gone<number>): Client => new Client(gone);",
     ],
-    untelling: [
+    untelling: .asAWhole([
       #"export type Gone<_T = never> = "write W";"#,
       #"export type Gone<_T = never> = "write W" & ((this: "write W") => new (renamed: "write W") => never);"#,
       #"export type Gone<T = never> = "write W" & ((this: "write W", a: T, b?: string) => unknown);"#,
       #"export type Gone<T = never> = "write W" & ((this: "write W", a: T, b?: string) => never);"#,
       #"export type Gone<T = never> = "write W" & ((this: "write W", a: T, b?: string) => "write W");"#,
       #"export type Gone<_T = never> = new (renamed: "write W") => never;"#,
-    ]),
+    ])),
   GoneShape(
     had: "export type Gone = () => readonly string[];",
     given:
       #"export type Gone = "write <the new name>" & ((this: "write <the new name>") => new (renamed: "write <the new name>") => never);"#,
     uses: ["export const a = (gone: Gone): (() => readonly string[]) => gone;"],
-    untelling: [
+    untelling: .asAWhole([
       #"export type Gone = "write W" & ((this: "write W") => readonly ["write W"]);"#
-    ]),
+    ])),
   GoneShape(
     had: "export type Gone<K, V extends K> = (v: V) => void;",
     given:
@@ -522,9 +604,9 @@ private let goneShapes = [
     stillRight: [
       "export const c = (gone: Gone<number, 1>): void => { console.log(gone); };"
     ],
-    untelling: [
+    untelling: .asAWhole([
       #"export type Gone<K = never, V extends string = never> = "write W" & ((this: "write W", v: V | K) => new (renamed: "write W") => never);"#
-    ]),
+    ])),
   GoneShape(
     had: "export type Gone<A, B extends A, C extends readonly B[], D> = (c: C) => D | string;",
     given:
@@ -532,7 +614,9 @@ private let goneShapes = [
     uses: [
       #"export const a = (gone: Gone<string, "a", "a"[], number>): string | number => gone(["a"]);"#
     ],
-    untelling: [#"export type Gone<_A = never, _B = never, _C = never, _D = never> = "write W";"#]),
+    untelling: .asAWhole([
+      #"export type Gone<_A = never, _B = never, _C = never, _D = never> = "write W";"#
+    ])),
   GoneShape(
     had: "export class Gone<T> { constructor(readonly a: T) {} }",
     given: #"export declare const Gone: readonly ["write <the new name>"];"#
@@ -541,29 +625,32 @@ private let goneShapes = [
       "export const a = new Gone<number>(1);", "export const b = new Gone(1);",
       "export const c = (gone: Gone<number>): number => gone.a;",
     ],
-    untellingAsAValue: [
-      #"export declare const Gone: new (renamed: "write W") => never; export type Gone<_T = never> = "write W";"#,
-      #"export declare const Gone: "write W"; export type Gone<_T = never> = "write W";"#,
-    ],
-    untellingAsAType: [
-      #"export declare const Gone: readonly ["write W"]; export type Gone = "write W";"#
-    ]),
+    untelling: .ofAClass(
+      asAValue: [
+        #"export declare const Gone: new (renamed: "write W") => never; export type Gone<_T = never> = "write W";"#,
+        #"export declare const Gone: "write W"; export type Gone<_T = never> = "write W";"#,
+      ],
+      asAType: [
+        #"export declare const Gone: readonly ["write W"]; export type Gone = "write W";"#
+      ])),
   GoneShape(
     had: "export class Gone { constructor(readonly a: number, readonly b: string) {} }",
     given: #"export declare const Gone: readonly ["write <the new name>"];"#
       + "\n" + #"export type Gone = "write <the new name>";"#,
     uses: [#"export const a = new Gone(1, "b");"#],
-    untellingAsAValue: [
-      #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#
-    ]),
+    untelling: .ofAClass(
+      asAValue: [
+        #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#
+      ], asAType: [])),
   GoneShape(
     had: "export class Gone { a = 1; }",
     given: #"export declare const Gone: readonly ["write <the new name>"];"#
       + "\n" + #"export type Gone = "write <the new name>";"#,
     uses: ["export const a = new Gone();"],
-    untellingAsAValue: [
-      #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#
-    ]),
+    untelling: .ofAClass(
+      asAValue: [
+        #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#
+      ], asAType: [])),
   GoneShape(
     had: "export class Gone { static made(): void {} constructor(readonly a: number) {} }",
     given: #"export declare const Gone: readonly ["write <the new name>"];"#
@@ -578,10 +665,11 @@ private let goneShapes = [
       "export const f = (gone: Gone): number => gone.a;",
     ],
     refusedWithNoWords: ["export const g = (one: object): boolean => one instanceof Gone;"],
-    untellingAsAValue: [
-      #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#,
-      #"export declare const Gone: "write W"; export type Gone = "write W";"#,
-    ]),
+    untelling: .ofAClass(
+      asAValue: [
+        #"export declare const Gone: new (renamed: "write W") => never; export type Gone = "write W";"#,
+        #"export declare const Gone: "write W"; export type Gone = "write W";"#,
+      ], asAType: [])),
   GoneShape(
     had: "export function gone<T extends string>(a: T, b?: number): T { return b === 1 ? a : a; }",
     given:
@@ -590,18 +678,18 @@ private let goneShapes = [
       #"export const a = gone<"a">("a");"#, #"export const b = (): string => gone("a", 1);"#,
       #"export const c: (a: "a") => "a" = gone;"#,
     ],
-    untelling: [
+    untelling: .asAWhole([
       #"export declare function gone(this: "write W", a: string, b?: number): never;"#,
       #"export declare function gone<T extends string>(this: "write W", a: T): never;"#,
       #"export declare function gone<T extends string>(this: "write W"): never;"#,
       #"export declare const gone: "write W";"#,
       #"export declare function gone<T extends string>(this: "write W", a: T, b?: number): never;"#,
-    ]),
+    ])),
   GoneShape(
     had: "export const gone = (a: number): number => a;",
     given: #"export declare const gone: new (renamed: "write <the new name>") => never;"#,
     uses: ["export const a = gone(1);"],
-    untelling: [#"export declare const gone: "write W";"#]),
+    untelling: .asAWhole([#"export declare const gone: "write W";"#])),
 ]
 
 /// The same of what stands in a type or a class that is still there.
@@ -804,43 +892,45 @@ func whatTheRefusalGivesForAShapeOfTypeScriptsHasTscPrintItsWords(shape: GoneSha
     #expect(try await refusals("a.ts", last: rest + shape.had, now: rest + one) == [], "\(one)")
   }
   let lines = shape.given.split(separator: "\n").map(String.init)
-  // the rows of a class are for a class alone, whose given is two lines
-  if lines.count != 2 {
-    #expect(shape.untellingAsAValue.isEmpty, "\(shape.had)")
-    #expect(shape.untellingAsAType.isEmpty, "\(shape.had)")
+  let rows: [(declarations: [String], asked: String)]
+  switch shape.untelling {
+  case .asAWhole(let declarations):
+    try #require(lines.count != 2, "\(shape.had): its given is of two lines, a class's")
+    rows = [(declarations, shape.given)]
+  case .ofAClass(let asAValue, let asAType):
+    try #require(lines.count == 2, "\(shape.had): its given is not of two lines, a class's")
+    rows = [(asAValue, lines[0]), (asAType, lines[1])]
   }
-  // and a shape has a declaration that does not tell
-  let untelling =
-    shape.untelling.count + shape.untellingAsAValue.count + shape.untellingAsAType.count
-  #expect(untelling > 0, "\(shape.had) names no declaration that does not tell")
-  for (rows, asked) in [
-    (shape.untelling, shape.given), (shape.untellingAsAValue, lines[0]),
-    (shape.untellingAsAType, lines[lines.count - 1]),
-  ] {
-    for one in rows {
+  #expect(
+    rows.contains { !$0.declarations.isEmpty },
+    "\(shape.had) names no declaration that does not tell")
+  for row in rows {
+    for one in row.declarations {
       #expect(await unanswered(shape, where: one, words: "write W") != [], "\(one)")
       let refused = try await refusals("a.ts", last: rest + shape.had, now: rest + one)
-      #expect(PublicNamesTests.given(by: refused) == asked, "\(one): \(refused)")
+      #expect(PublicNamesTests.given(by: refused) == row.asked, "\(one): \(refused)")
     }
   }
 }
 
 @Test(arguments: goneMembers)
-func whatTheRefusalGivesForAMemberOfTypeScriptsHasTscPrintItsWords(shape: GoneMember) async throws {
-  let start = try #require(shape.had.range(of: " Has {")).upperBound
-  let holding = { (member: String) in "\(shape.had[..<start]) \(member) }" }
-  let given = given(by: try await refusals("a.ts", last: shape.had, now: holding("")))
-  #expect(given == shape.given)
-  #expect(await unanswered(shape, where: holding(given), words: "write <the new") == [])
-  #expect(try await refusals("a.ts", last: shape.had, now: holding(given)) == [])
-  for one in shape.alsoTelling {
-    #expect(await unanswered(shape, where: holding(one), words: "write <the new") == [], "\(one)")
-    #expect(try await refusals("a.ts", last: shape.had, now: holding(one)) == [], "\(one)")
+func whatTheRefusalGivesForAMemberOfTypeScriptsHasTscPrintItsWords(member: GoneMember) async throws
+{
+  let start = try #require(member.had.range(of: " Has {")).upperBound
+  let holding = { (declaration: String) in "\(member.had[..<start]) \(declaration) }" }
+  let given = given(by: try await refusals("a.ts", last: member.had, now: holding("")))
+  #expect(given == member.given)
+  #expect(await unanswered(member, where: holding(given), words: "write <the new") == [])
+  #expect(try await refusals("a.ts", last: member.had, now: holding(given)) == [])
+  for one in member.alsoTelling {
+    #expect(await unanswered(member, where: holding(one), words: "write <the new") == [], "\(one)")
+    #expect(try await refusals("a.ts", last: member.had, now: holding(one)) == [], "\(one)")
   }
-  for one in shape.untelling {
-    #expect(await unanswered(shape, where: holding(one), words: "write W") != [], "\(one)")
-    let refused = try await refusals("a.ts", last: shape.had, now: holding(one))
-    #expect(PublicNamesTests.given(by: refused) == shape.given, "\(one): \(refused)")
+  #expect(!member.untelling.isEmpty, "\(member.had) names no declaration that does not tell")
+  for one in member.untelling {
+    #expect(await unanswered(member, where: holding(one), words: "write W") != [], "\(one)")
+    let refused = try await refusals("a.ts", last: member.had, now: holding(one))
+    #expect(PublicNamesTests.given(by: refused) == member.given, "\(one): \(refused)")
   }
 }
 
