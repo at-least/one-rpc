@@ -1272,7 +1272,7 @@ This is a server's use of `whyCostly(text:)` and `read`:
 ```swift
 // client: a header's value; settings: a String of the input that holds a JSON
 if let why = OneRPCWire.whyCostly(text: client, nameOfTheWhole: "the header client") {
-  throw Refused.unreadable(why)  // one case more of the server's own
+  throw .failed(Refused.unreadable(why))  // one case more of the server's own
 }
 let limit = limits[client] ?? 10
 let read: Settings
@@ -1280,7 +1280,7 @@ do throws(OneRPCMisfit) {
   read = try OneRPCWire.read(
     Settings.self, from: Data(settings.utf8), nameOfTheWhole: "the field settings")
 } catch {
-  throw Refused.unreadable(error)
+  throw .failed(Refused.unreadable(error))
 }
 ```
 

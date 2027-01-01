@@ -19,9 +19,9 @@ public protocol OneRPCSignedOutHandler: Sendable {
 
 extension OneRPCSignedOutHandler {
   @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
-  public func listNotes() throws(Failure) -> API.ListNotes.Output { fatalError("unavailable") }
+  public func listNotes() async throws(Failure) -> API.ListNotes.Output { Swift.fatalError("unavailable") }
   @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
-  public func signIn(_ input: API.SignIn.Input) throws(Failure) { fatalError("unavailable") }
+  public func signIn(_ input: API.SignIn.Input) async throws(Failure) { Swift.fatalError("unavailable") }
 }
 
 
@@ -41,11 +41,11 @@ public protocol OneRPCSignedInHandler: Sendable {
 
 extension OneRPCSignedInHandler {
   @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
-  public func link(_ input: API.Link.Input, as identity: Identity) throws(Failure) -> API.Link.Output { fatalError("unavailable") }
+  public func link(_ input: API.Link.Input, as identity: Identity) async throws(Failure) -> API.Link.Output { Swift.fatalError("unavailable") }
   @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
-  public func putNote(_ input: API.PutNote.Input, as identity: Identity) throws(Failure) -> API.PutNote.Output { fatalError("unavailable") }
+  public func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output { Swift.fatalError("unavailable") }
   @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
-  public func addPicture(_ input: API.AddPicture.Input, as identity: Identity) throws(Failure) -> API.AddPicture.Output { fatalError("unavailable") }
+  public func addPicture(_ input: API.AddPicture.Input, as identity: Identity) async throws(Failure) -> API.AddPicture.Output { Swift.fatalError("unavailable") }
 }
 
 /// The answer to one HTTP request, whatever comes of it. verb is the request's method as it was sent, and path its
@@ -69,27 +69,27 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
     switch Failed.method(at: path, under: API.pathPrefix) {
     case "Link":
       return try await Failed.answer("Link", sent: verb, body, signedInCall) {
-        (input: API.Link.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Link.Output in
+        (input: API.Link.Input, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Link.Output in
         try await signedIn.link(input, as: caller)
       }
     case "PutNote":
       return try await Failed.answer("PutNote", sent: verb, body, signedInCall) {
-        (input: API.PutNote.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.PutNote.Output in
+        (input: API.PutNote.Input, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> API.PutNote.Output in
         try await signedIn.putNote(input, as: caller)
       }
     case "ListNotes":
       return try await Failed.answer("ListNotes", sent: verb) {
-        () async throws(OneRPCHandlerError<SignedOut.Failure>) -> API.ListNotes.Output in
+        () throws(OneRPCHandlerError<SignedOut.Failure>) -> API.ListNotes.Output in
         try await signedOut.listNotes()
       }
     case "AddPicture":
       return try await Failed.answer("AddPicture", sent: verb, body, signedInCall) {
-        (input: API.AddPicture.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.AddPicture.Output in
+        (input: API.AddPicture.Input, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> API.AddPicture.Output in
         try await signedIn.addPicture(input, as: caller)
       }
     case "SignIn":
       return try await Failed.answer("SignIn", sent: verb, body) {
-        (input: API.SignIn.Input) async throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
+        (input: API.SignIn.Input) throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
         try await signedOut.signIn(input)
         return OneRPCNoOutput()
       }
@@ -106,7 +106,7 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
   verb: String, path: String, body: Data, signedOut: SignedOut, signedIn: SignedIn,
   isolation: isolated (any Actor)? = #isolation,
   signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(SignedIn.Failure) -> OneRPCAnswer<SignedIn.Failure>
-) async -> OneRPCAnswer<SignedIn.Failure> { fatalError("unavailable") }
+) async -> OneRPCAnswer<SignedIn.Failure> { Swift.fatalError("unavailable") }
 /// A request oneRPCAnswer answers itself, with neither a handler's output nor a Failure, and why.
 public enum OneRPCUnanswered: Hashable, Sendable {
   /// The API has no method at this path, which is as it was sent: a server that compares it, or counts by it in a

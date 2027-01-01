@@ -312,6 +312,26 @@ struct GenerateTests {
     }
   }
 
+  /// A handler's function fatalError stands before Swift's own in an extension of the handler, where the functions of
+  /// 0.30.0 have to end in Swift's.
+  @Test func aMethodNamedFatalErrorTakesNothingFromTheUnavailableFunctionsBesideIt() throws {
+    var config = withKotlin()
+    config.server = Server(sourceRoot: "Sources/")
+    let source = """
+      enum FatalError: Get { struct Output {} }
+      enum Ping: Get { struct Output {} }
+      enum Keep: SignedIn \(emptyTypes)
+      """
+    let written = try generate(config, schema: ["A.swift": source])
+    let server = try #require(written[serverFile])
+    #expect(server.contains("  func fatalError() async throws("), "the server's file is\n\(server)")
+    // of fatalError, ping, keep and oneRPCAnswer
+    #expect(
+      server.components(separatedBy: " { Swift.fatalError(\"unavailable\") }\n").count == 5,
+      "the server's file is\n\(server)")
+    #expect(!server.contains("{ fatalError("), "the server's file is\n\(server)")
+  }
+
   @Test func aMethodTakesNoInputWithNoFieldAndAnswersNothingWithAnOutputWithNoField() throws {
     var config = withKotlin()
     config.server = Server(sourceRoot: "Sources/")
@@ -445,24 +465,24 @@ struct GenerateTests {
       """
           case "Drop":
             return try await Failed.answer("Drop", sent: verb, body, signedInCall) {
-              (input: API.Drop.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> OneRPCNoOutput in
+              (input: API.Drop.Input, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> OneRPCNoOutput in
               try await signedIn.drop(input, as: caller)
               return OneRPCNoOutput()
             }
           case "Next":
             return try await Failed.answer("Next", sent: verb, body, signedInCall) {
-              (_: OneRPCWire.Nothing, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Next.Output in
+              (_: OneRPCWire.Nothing, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Next.Output in
               try await signedIn.next(as: caller)
             }
           case "Ping":
             return try await Failed.answer("Ping", sent: verb, body) {
-              (_: OneRPCWire.Nothing) async throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
+              (_: OneRPCWire.Nothing) throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
               try await signedOut.ping()
               return OneRPCNoOutput()
             }
           case "Wake":
             return try await Failed.answer("Wake", sent: verb) {
-              () async throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
+              () throws(OneRPCHandlerError<SignedOut.Failure>) -> OneRPCNoOutput in
               try await signedOut.wake()
               return OneRPCNoOutput()
             }
@@ -496,7 +516,7 @@ struct GenerateTests {
       """
           case "Put":
             return try await Failed.answer("Put", sent: verb, body, signedInCall) {
-              (input: API.Put.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Put.Output in
+              (input: API.Put.Input, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> API.Put.Output in
               try await signedIn.put(input, as: caller)
             }
 

@@ -28,7 +28,7 @@ public protocol OneRPCSignedInHandler: Sendable {
 
 extension OneRPCSignedInHandler {
   @available(*, unavailable, message: "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled")
-  public func putNote(_ input: API.PutNote.Input, as identity: Identity) throws(Failure) -> API.PutNote.Output { fatalError("unavailable") }
+  public func putNote(_ input: API.PutNote.Input, as identity: Identity) async throws(Failure) -> API.PutNote.Output { Swift.fatalError("unavailable") }
 }
 
 /// The answer to one HTTP request, whatever comes of it. verb is the request's method as it was sent, and path its
@@ -52,7 +52,7 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
     switch Failed.method(at: path, under: API.pathPrefix) {
     case "PutNote":
       return try await Failed.answer("PutNote", sent: verb, body, signedInCall) {
-        (input: API.PutNote.Input, caller: SignedIn.Identity) async throws(OneRPCHandlerError<SignedIn.Failure>) -> API.PutNote.Output in
+        (input: API.PutNote.Input, caller: SignedIn.Identity) throws(OneRPCHandlerError<SignedIn.Failure>) -> API.PutNote.Output in
         try await signedIn.putNote(input, as: caller)
       }
     default:
@@ -68,7 +68,7 @@ public func oneRPCAnswer<SignedOut: OneRPCSignedOutHandler, SignedIn: OneRPCSign
   verb: String, path: String, body: Data, signedOut: SignedOut, signedIn: SignedIn,
   isolation: isolated (any Actor)? = #isolation,
   signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(SignedIn.Failure) -> OneRPCAnswer<SignedIn.Failure>
-) async -> OneRPCAnswer<SignedIn.Failure> { fatalError("unavailable") }
+) async -> OneRPCAnswer<SignedIn.Failure> { Swift.fatalError("unavailable") }
 /// A request oneRPCAnswer answers itself, with neither a handler's output nor a Failure, and why.
 public enum OneRPCUnanswered: Hashable, Sendable {
   /// The API has no method at this path, which is as it was sent: a server that compares it, or counts by it in a

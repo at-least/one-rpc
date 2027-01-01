@@ -219,14 +219,12 @@
         },
         {
           "step": "removed-names",
-          "why": "a use of a name that was taken out of OneRPCWire, or of a server's function that threw the Failure itself, is told what to write in its place",
+          "why": "a call of a name that was taken out of OneRPCWire, or of oneRPCAnswer with a signedInCall that throws the Failure itself, is told what to write in its place",
           "run": ["swift", "build", "--package-path", "integration/refused", "--target", "RemovedNames"],
           "must-fail": true,
           "prints": [
             "'decodingError(at:problemQuotingNoValue:)' has been renamed to 'decodingError(at:problemThatMayBeLogged:)'",
-            "'oneRPCAnswer(verb:path:body:signedOut:signedIn:isolation:signedInCall:)' is unavailable: write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled",
-            "'ping()' is unavailable: write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled",
-            "'keep(as:)' is unavailable: write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled"
+            "'oneRPCAnswer(verb:path:body:signedOut:signedIn:isolation:signedInCall:)' is unavailable: write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled"
           ],
           "only-on": "linux",
           "reads": ["integration/refused", "integration/swift"],

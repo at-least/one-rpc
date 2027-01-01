@@ -150,14 +150,26 @@ struct Story: Decodable {
   }
 }
 
-func limited(client: String, settings: String, limits: [String: Int]) throws -> (
-  Int, Settings
-) {
-  /// The server's failure, with the one case that the block takes.
-  enum Refused: Error { case unreadable(OneRPCMisfit) }
+/// The failure of a server whose handlers hold the block below, with the one case that it takes.
+enum LimitedRefused: OneRPCFailure {
+  case unreadable(OneRPCMisfit)
+
+  var status: Int { 400 }
+  var body: API.ErrorBody { API.ErrorBody(code: "unreadable", message: "") }
+
+  static func body(of unanswered: OneRPCUnanswered) -> API.ErrorBody {
+    Refused.body(of: unanswered)
+  }
+}
+
+/// Throws what a handler throws, so that the block compiles here only as it does in one.
+func limited(client: String, settings: String, limits: [String: Int])
+  throws(OneRPCHandlerError<LimitedRefused>) -> (Int, Settings)
+{
+  typealias Refused = LimitedRefused
   // client: a header's value; settings: a String of the input that holds a JSON
   if let why = OneRPCWire.whyCostly(text: client, nameOfTheWhole: "the header client") {
-    throw Refused.unreadable(why)  // one case more of the server's own
+    throw .failed(Refused.unreadable(why))  // one case more of the server's own
   }
   let limit = limits[client] ?? 10
   let read: Settings
@@ -165,7 +177,7 @@ func limited(client: String, settings: String, limits: [String: Int]) throws -> 
     read = try OneRPCWire.read(
       Settings.self, from: Data(settings.utf8), nameOfTheWhole: "the field settings")
   } catch {
-    throw Refused.unreadable(error)
+    throw .failed(Refused.unreadable(error))
   }
   return (limit, read)
 }

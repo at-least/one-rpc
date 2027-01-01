@@ -147,11 +147,21 @@ struct ReadmeBlocksTests {
     #expect(try limited(client: "app", settings: "{}", limits: limits).0 == 3)
     #expect(try limited(client: "b", settings: "{}", limits: limits).0 == 10)
     let marks = "a" + String(repeating: "\u{301}", count: 31)
-    #expect(throws: (any Error).self) {
-      try limited(client: marks, settings: "{}", limits: limits)
-    }
-    #expect(throws: (any Error).self) {
-      try limited(client: "app", settings: "{\"\(marks)\":1}", limits: limits)
+    for (client, settings, why) in [
+      (marks, "{}", "the header client: more than 30 combining marks in a row"),
+      (
+        "app", "{\"\(marks)\":1}",
+        "the field settings: a key with more than 30 combining marks in a row"
+      ),
+    ] {
+      let error = #expect(throws: OneRPCHandlerError<LimitedRefused>.self) {
+        try limited(client: client, settings: settings, limits: limits)
+      }
+      guard case .failed(.unreadable(let misfit)) = error else {
+        Issue.record("limited threw \(String(describing: error)), and not .failed(.unreadable)")
+        continue
+      }
+      #expect(misfit.description == why)
     }
   }
 }

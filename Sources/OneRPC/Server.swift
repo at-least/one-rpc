@@ -7,9 +7,9 @@ private func bodyParameter(_ input: Structure?) -> String {
 private let throwsAHandlerError =
   "write throws(OneRPCHandlerError<Failure>) in place of throws(Failure), and throw .failed(<the Failure>), or .cancelled where the call's task was cancelled"
 
-/// The functions that a handler protocol had at 0.30.0, which a protocol's own members cannot hold: none of them may be
-/// unavailable. They stand without their async: two functions that differ in what they throw alone are one signature to
-/// the compiler, which then never looks at the unavailable one, and says nothing of what to write.
+/// The functions that a handler protocol had at 0.30.0, as they were declared there, each a public name that was taken out.
+/// They stand in an extension, as no member of the protocol itself may be unavailable. A call of a handler's function, or
+/// a handler written as at 0.30.0, is refused by the compiler for what it throws, and not with the message given here.
 private func extensionOfBefore(_ handler: String, _ functions: String) -> String {
   functions.isEmpty ? "" : "\nextension \(handler) {\n\(functions)}\n"
 }
@@ -33,13 +33,12 @@ func serverText(_ schema: Schema, module: String, schemaFolder: String, runtime:
     func declaredBefore(_ parameters: String) -> String {
       """
         @available(*, unavailable, message: "\(throwsAHandlerError)")
-        public func \(function)(\(parameters)) throws(Failure)\(returned) { fatalError("unavailable") }
+        public func \(function)(\(parameters)) async throws(Failure)\(returned) { Swift.fatalError("unavailable") }
 
       """
     }
     /// The method's case: what the runtime's answer is given after the name, and the closure that calls the handler. The
-    /// closure names each of its types, so that none is left to the compiler to infer, and its async: a closure without it
-    /// prefers a function without it, as those of extensionOfBefore are, which the step public-names compiles as callable.
+    /// closure names each of its types, so that none is left to the compiler to infer.
     func answer(
       arguments: String, closureParameters: String, handler: String, handlerCall: String
     ) -> String {
@@ -49,7 +48,7 @@ func serverText(_ schema: Schema, module: String, schemaFolder: String, runtime:
       return """
             case "\(name)":
               return try await Failed.answer("\(name)", \(arguments)) {
-                (\(closureParameters)) async throws(OneRPCHandlerError<\(handler).Failure>) -> \(output) in
+                (\(closureParameters)) throws(OneRPCHandlerError<\(handler).Failure>) -> \(output) in
                 try await \(lowercasingFirst(handler)).\(handlerCall)\(end)
               }
 
@@ -109,7 +108,9 @@ func serverText(_ schema: Schema, module: String, schemaFolder: String, runtime:
     \(extensionOfBefore("OneRPCSignedInHandler", signedInBefore))
 
     """
-  // The one of 0.30.0, after the one below it, stands without its where clause, for the reason that extensionOfBefore gives.
+  // The one of 0.30.0, after the one below it, stands without its where clause: with it the two would differ in what
+  // signedInCall throws alone, which is one signature to the compiler, and a call written as at 0.30.0 would be refused
+  // without the message that says what to write.
   out += """
     /// The answer to one HTTP request, whatever comes of it. verb is the request's method as it was sent, and path its
     /// path below the server's base URL, with the slash before it and without the query: "/" + API.pathPrefix and a
@@ -143,7 +144,7 @@ func serverText(_ schema: Schema, module: String, schemaFolder: String, runtime:
       verb: String, path: String, body: Data, signedOut: SignedOut, signedIn: SignedIn,
       isolation: isolated (any Actor)? = #isolation,
       signedInCall: (_ call: @Sendable (SignedIn.Identity) async -> OneRPCAnswer<SignedIn.Failure>) async throws(SignedIn.Failure) -> OneRPCAnswer<SignedIn.Failure>
-    ) async -> OneRPCAnswer<SignedIn.Failure> { fatalError("unavailable") }
+    ) async -> OneRPCAnswer<SignedIn.Failure> { Swift.fatalError("unavailable") }
 
     """
   return out + runtime
