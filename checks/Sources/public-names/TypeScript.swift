@@ -1,15 +1,23 @@
 /// The declarations of a .d.ts that tsc wrote, which has each on a line of its own, and a line that ends in { before those
 /// that stand in it. A type and a value of one name are two, as a project's code names either: so a class is both. A
-/// declaration that the file does not export, and a member keyed by a symbol, are no names of a project's code, and are
-/// not read.
+/// declaration that the file does not export, and a member keyed by a symbol, are no names of a project's code: neither is
+/// read, nor is a line of the block that either opens.
 func typeScriptDeclarations(_ text: String) -> [Declaration] {
   var found: [Declaration] = []
   var scope: [String] = []
+  // the depth of the blocks a declaration not read opened: no line in them is read
+  var unread = 0
   for line in text.split(separator: "\n") {
     let line = line.drop { $0 == " " }
-    guard !line.hasPrefix("}") else {
+    if line.hasPrefix("}") {
       // "} | {" goes on with another shape of the same type
-      if !line.hasSuffix("{") { scope.removeLast() }
+      if !line.hasSuffix("{") {
+        if unread > 0 { unread -= 1 } else { scope.removeLast() }
+      }
+      continue
+    }
+    if unread > 0 {
+      if line.hasSuffix("{") { unread += 1 }
       continue
     }
     let name =
@@ -19,10 +27,12 @@ func typeScriptDeclarations(_ text: String) -> [Declaration] {
     else { continue }
     let kind = read.1 == "interface" ? "type" : read.1
     let own = kind == nil || kind == "class" ? String(read.2) : "\(kind ?? "") \(read.2)"
-    // a declaration the file does not export is no name of a project's code, nor is a member keyed by a symbol
     guard !scope.isEmpty || line.hasPrefix("export "),
       read.2.wholeMatch(of: #/\[[A-Za-z_$][\w$]*\]/#) == nil
-    else { continue }
+    else {
+      if line.hasSuffix("{") { unread = 1 }
+      continue
+    }
     let isScope = line.hasSuffix("{")
     let written = (isScope ? line.dropLast() : line.last == ";" ? line.dropLast() : line)
       .trimmingPrefix("export ").trimmingPrefix("declare ")

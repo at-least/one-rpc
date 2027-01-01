@@ -390,6 +390,77 @@ private func differences(_ refused: [String], _ wanted: Set<String>) -> [String]
   #expect(try await refusals("a.ts", last: last, now: now) == [])
 }
 
+/// What stands in the block of a declaration that is not read. An interface and a namespace that the file does not export
+/// have a block where an exported declaration names them, and the members of the namespace are given with export here, to
+/// hold that the words of a line in such a block are not looked at; and the type of a member keyed by a symbol is an object
+/// of more lines than one. No line of these blocks is read, and the members after the symbol's are read where they stand.
+@Test func whatStandsInTheBlockOfADeclarationThatIsNotReadIsNotReadEither() {
+  let found = typeScriptDeclarations(
+    """
+    interface Internal {
+        readonly a: number;
+    }
+    export type Shown = Internal;
+    declare namespace Hidden {
+        export function inside(): number;
+        export interface Input {
+            readonly a: number;
+        }
+    }
+    export type Kept = typeof Hidden;
+    declare const sym: unique symbol;
+    export interface HasSym {
+        readonly [sym]: {
+            inner: number;
+        };
+        readonly after: string;
+    }
+    export declare function gone(): void;
+    export {}
+
+    """)
+  #expect(
+    found.map(\.path) == [
+      ["type Shown"], ["type Kept"], ["type HasSym"], ["type HasSym", "after"], ["gone"],
+    ])
+}
+
+/// The same through tsc, of a file whose .d.ts holds the block of a declaration that is not read: it is compared, and only
+/// what a project's code can name is refused.
+@Test func aDeclarationThatTheFileDoesNotExportWithABlockIsNoPublicNameOfTypeScript() async throws {
+  let file = "a.ts"
+  let refused = try await refusals(
+    file,
+    last: """
+      declare const sym: unique symbol;
+      interface Internal { readonly a: number; }
+      export type Shown = Internal;
+      namespace Hidden { export function inside(): number { return 1; } }
+      export type Kept = typeof Hidden;
+      export interface HasSym { readonly [sym]: { readonly inner: number }; readonly after: string; }
+      export declare function gone(): void;
+      """,
+    now: """
+      interface Internal { readonly a: number; }
+      export type Shown = Internal;
+      namespace Hidden { export function another(): number { return 2; } }
+      export type Kept = typeof Hidden;
+      export interface HasSym {}
+      """)
+  func telling(_ declaration: String) -> String {
+    " Have it take its calls again, or write in integration/typescript/src/Runtime.ts, or where the writer writes it, Sources/OneRPC/TypeScript.swift:\n\(declaration)"
+  }
+  let wanted: Set<String> = [
+    start(file, "gone", "function gone(): void")
+      + telling(
+        #"export declare function gone(this: "write <the new call>"): new (renamed: "write <the new call>") => never;"#
+      ),
+    start(file, "type HasSym.after", "readonly after: string")
+      + telling(#"readonly after: new (renamed: "write <the new name>") => never;"#),
+  ]
+  #expect(differences(refused, wanted) == [])
+}
+
 @Test func aNameThatSeveralFilesLostIsOneRefusal() async throws {
   let files = ["A/API.generated.swift", "B/API.generated.swift"]
   let folder = FileManager.default.temporaryDirectory
